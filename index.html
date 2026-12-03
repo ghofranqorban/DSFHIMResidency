@@ -2136,6 +2136,7 @@ async function loadAcademicYears(){
     applyModuleSettings(setting("modules"));
     applyPrivilegeSettings(setting("privileges"));
     applyReviewPeriods(setting("review_periods"));
+    KPI_YEAR_SHARES=(v=>(v&&typeof v==="object"&&!Array.isArray(v))?v:{})(setting("kpi_year_shares"));
     // An empty table is treated like a missing one: the built-in lists stay, and nothing goes blank.
     LISTS_ERR=(rc.error&&rc.error.message)||(ac.error&&ac.error.message)||null;
     if(!rc.error&&rc.data&&rc.data.length)applyRotationCatalogue(rc.data);
@@ -2660,6 +2661,73 @@ function buildQiEver(props,flags){
   flags.forEach(f=>{if(seen[f.resident_id+"|"+f.academic_year])return;(out[f.resident_id]=out[f.resident_id]||[]).push({year:f.academic_year,title:"QI project"});});
   Object.keys(out).forEach(k=>out[k].sort((a,b)=>a.year-b.year));
   return out;
+}
+// ═══ KPI figures worked out by the database (PD decision, 15 Nov 2026) ═══════════════════════════
+// A resident must not be able to read other residents' KPI rows. So every figure an account
+// outside the leadership sees ABOUT OTHER PEOPLE comes from a database function that returns only
+// what the screen prints: supabase/add_kpi_public_functions.sql. Leadership (PD, Deputy, DIO, CEO,
+// Chief) still reads the rows and computes in the browser, exactly as before.
+// Those functions repeat rules that live here (calcKPI, canmedsVerdicts, brKpiParts, quizTop).
+// Change one, change the other, then compare them as the PD with kpi_stats_check(ay).
+function kpiSeesAll(){const r=STATE.user&&STATE.user.role;return isPdRole(r)||r==="chief";}
+let KPI_REPORT={};            // {ay:{state:"loading"|"ready"|"error",data,msg,at}}
+let KPI_CAMPAIGN_YEARS=null;  // years with any awareness campaign on record; null until the database answers
+let KPI_YEAR_SHARES={};       // {ay:share of standards met} for closed years, saved by the PD's browser
+let BR_KPI_SRV={};            // {"ay:q":{resident id:KPI part of the score}}; null where it was withheld
+let QUIZ_BOARD={};            // {ay:{state,data:{quiz id:{avg,marked,places}}}}
+// The report is kept for the session and refreshed quietly: the page is redrawn only when a
+// figure really changed, because a redraw restarts the report's whole scroll choreography.
+async function loadKpiReport(ay){
+  const cur=KPI_REPORT[ay];
+  if(cur&&(cur.state==="loading"||cur.busy))return;
+  if(cur)cur.busy=true;else KPI_REPORT[ay]={state:"loading"};
+  const{data,error}=await sb.rpc("kpi_report",{p_ay:ay});
+  if(error||!data||typeof data!=="object"){
+    if(cur&&cur.state==="ready"){cur.busy=false;cur.at=Date.now();return;}   // keep what is on screen
+    KPI_REPORT[ay]={state:"error",msg:error?error.message:"the database returned nothing"};
+    render();return;
+  }
+  const same=cur&&cur.state==="ready"&&JSON.stringify(cur.data)===JSON.stringify(data);
+  KPI_REPORT[ay]={state:"ready",data:data,at:Date.now()};
+  if(!same)render();
+}
+async function loadKpiCampaignYears(){
+  if(kpiSeesAll())return;
+  const{data,error}=await sb.rpc("kpi_campaign_years");
+  if(error||!Array.isArray(data)){console.warn("kpi_campaign_years not read",error&&error.message);return;}
+  KPI_CAMPAIGN_YEARS=data.map(Number);
+  render();
+}
+async function loadBrKpi(p){
+  if(kpiSeesAll())return;
+  const{data,error}=await sb.rpc("best_resident_kpi",{p_ay:p.ay,p_q:p.q});
+  if(error)console.warn("best_resident_kpi not read",error.message);
+  BR_KPI_SRV[p.ay+":"+p.q]=(!error&&data&&typeof data==="object")?data:null;
+}
+function brKpiSrv(p){return BR_KPI_SRV[p.ay+":"+p.q]||null;}
+async function loadQuizBoard(ay){
+  if(QUIZ_BOARD[ay])return;
+  QUIZ_BOARD[ay]={state:"loading"};
+  const{data,error}=await sb.rpc("quiz_board",{p_ay:ay,p_active_only:ay===CURRENT_ACADEMIC_YEAR});
+  if(error)console.warn("quiz_board not read",error.message);
+  QUIZ_BOARD[ay]=(error||!data||typeof data!=="object")?{state:"error"}:{state:"ready",data:data};
+  render();
+}
+function quizBoardRow(ay,quizId){const b=QUIZ_BOARD[ay];return b&&b.state==="ready"?(b.data[quizId]||null):null;}
+// Closed years' share of standards met. A closed year is worked out from that year's rows, which
+// only leadership holds, so the PD's or Deputy's browser saves the figures whenever it draws the
+// report and everyone else reads the saved ones.
+let _kpiSharesBusy=false;
+async function kpiSaveYearShares(sh){
+  const r=STATE.user&&STATE.user.role;
+  if(_kpiSharesBusy||(r!=="pd"&&r!=="deputy_pd"))return;
+  const keys=Object.keys(sh);
+  if(!keys.length||keys.every(y=>Number(KPI_YEAR_SHARES[y])===Number(sh[y])))return;
+  _kpiSharesBusy=true;
+  const merged=Object.assign({},KPI_YEAR_SHARES,sh);
+  const{error}=await sb.from("portal_settings").upsert({key:"kpi_year_shares",value:merged,updated_at:new Date().toISOString(),updated_by:STATE.user.profileId},{onConflict:"key"});
+  if(error)console.warn("closed-year shares not saved",error.message);else KPI_YEAR_SHARES=merged;
+  _kpiSharesBusy=false;
 }
 async function loadCanmeds(){
   const ay=CURRENT_ACADEMIC_YEAR;
@@ -3667,7 +3735,8 @@ async function loadBestResident(){
   const[vRes,tRes]=await Promise.all([
     sb.from("best_resident_votes").select("*").eq("academic_year",p.ay).eq("quarter",p.q),
     sb.rpc("best_resident_tally",{ay:p.ay,q:p.q}),
-    loadBrQuizzes(p.ay)
+    loadBrQuizzes(p.ay),
+    loadBrKpi(p)
   ]);
   const seen=(!vRes.error&&vRes.data)?vRes.data:[];
   const mine=STATE.user&&STATE.user.profileId;
@@ -5021,6 +5090,9 @@ function renderKPIYear(){
 // so nobody has been offered one and nobody can have missed one. Delete this function and the
 // single branch that reads it once the first campaign is recorded.
 function canmedsNoCampaignsYet(){
+  // Outside the leadership ADVOCACY holds the viewer's own rows only, so "has anyone run one"
+  // is asked of the database. Until it answers, the rows in hand decide, as before.
+  if(!kpiSeesAll()&&KPI_CAMPAIGN_YEARS)return KPI_CAMPAIGN_YEARS.indexOf(kpiAY())<0;
   return !Object.keys(ADVOCACY).some(function(rid){
     return (ADVOCACY[rid]||[]).some(function(a){return a.kind==="awareness_campaign";});
   });
@@ -5467,7 +5539,9 @@ function brComputeRankings(){
   const juniors=sortByLevel(roster.filter(r=>r.level==="R1"||r.level==="R2"));
   const totalVoters=brTotalVoters();
   function score(res,col){
-    const kpi=brKpiParts(res.id,p).score;
+    // Outside the leadership the KPI part comes from the database: the browser holds only the
+    // viewer's own attendance and marks, and a score built from those would be 0 for everyone else.
+    const kpi=kpiSeesAll()?brKpiParts(res.id,p).score:(Number((brKpiSrv(p)||{})[res.id])||0);
     const votes=brVoteCountFor(res.id,col);
     const votePct=totalVoters>0?Math.round(votes/totalVoters*100):0;
     const final=Math.round(kpi*BR_KPI_PCT/100+votePct*BR_VOTE_PCT/100);
@@ -5483,6 +5557,8 @@ function brComputeRankings(){
 function brRankVisible(){
   if(brIsLead())return true;
   const p=brPeriod();
+  // No KPI part from the database, no standings: a ranking on votes alone would be wrong.
+  if(!kpiSeesAll()&&!brKpiSrv(p))return false;
   if(!brEnded(p)||brRevealed(brRow(p)))return true;
   // Once the quarter has ended the server hands out per-candidate counts only while voting is
   // open (br_public). So the standings show while voting is open AND only if the counts really
@@ -5555,6 +5631,7 @@ function renderLogin(){
     loadKpiQuarterly();
     loadKpiProposals();
     loadCanmeds();
+    loadKpiCampaignYears();
     loadOncallData();
     loadOncallSlots();
     loadOncallPrefs();
@@ -8206,6 +8283,16 @@ function quizList(){return quizAY()===CURRENT_ACADEMIC_YEAR?QUIZZES:(QUIZ_PAST.a
 function quizCohort(ay){return ay===CURRENT_ACADEMIC_YEAR?RESIDENTS:brRoster(ay);}
 // The top three places with everyone who earned each. A tie shares its place; scores are not shown.
 function quizTop(q,cohort){
+  if(!kpiSeesAll()){
+    // From the database: places and who holds them, never a mark. Anyone outside the roster on
+    // show is left out, and the first three places that remain are the Top 3.
+    const row=quizBoardRow(quizAY(),q.id);
+    if(!row)return[];
+    const inCohort={};cohort.forEach(r=>{inCohort[r.id]=dname(r.name);});
+    const byPlace={};(row.places||[]).forEach(pl=>{const n=inCohort[pl[1]];if(n)(byPlace[pl[0]]=byPlace[pl[0]]||[]).push(n);});
+    return Object.keys(byPlace).map(Number).sort((a,b)=>a-b).slice(0,3)
+      .map(x=>({score:null,names:byPlace[x].sort((a,b)=>a.localeCompare(b))}));
+  }
   const by={};
   cohort.forEach(r=>{const x=q.sc[r.id];if(x!=null)(by[x]=by[x]||[]).push(dname(r.name));});
   return Object.keys(by).map(Number).sort((a,b)=>b-a).slice(0,3)
@@ -8287,6 +8374,7 @@ function renderQuiz(){
   const qAY=quizAY(),isPast=qAY!==CURRENT_ACADEMIC_YEAR;
   if(isPast&&QUIZ_PAST.ay!==qAY&&QUIZ_PAST.state==="idle")loadQuizPast(qAY);
   const cohort=quizCohort(qAY);
+  if(!kpiSeesAll())loadQuizBoard(qAY);
   // A consultant sees published quizzes, plus drafts of the ones assigned to them.
   const QL=quizList().filter(q=>q.published||quizCanOpen(q));
   const vr=cohort;
@@ -8470,8 +8558,10 @@ function renderQuiz(){
     QL.length===0?el("div",{cls:"card"},el("p",{cls:"sh"},isPast?"No quizzes were recorded for "+ayLabel(qAY)+".":"No quizzes yet — click + New Quiz to add one.")):
     el("div",{cls:"qa"},
       ...QL.map(q=>{
-        const entered=vr.filter(r=>q.sc[r.id]!=null).length;
-        const avg=entered?Math.round(vr.filter(r=>q.sc[r.id]!=null).reduce((a,r)=>a+Math.round(q.sc[r.id]/q.max*100),0)/entered):null;
+        // Outside the leadership the average and the count come from the database (quiz_board).
+        const qb=kpiSeesAll()?null:quizBoardRow(qAY,q.id);
+        const entered=kpiSeesAll()?vr.filter(r=>q.sc[r.id]!=null).length:(qb?qb.marked:0);
+        const avg=kpiSeesAll()?(entered?Math.round(vr.filter(r=>q.sc[r.id]!=null).reduce((a,r)=>a+Math.round(q.sc[r.id]/q.max*100),0)/entered):null):(qb?qb.avg:null);
         const assignedMentor=q.assigned_mentor_id?consultById(q.assigned_mentor_id):null;
         const open=quizCanOpen(q);
         const go=()=>set({quizSelQuiz:q.id});
@@ -8502,6 +8592,7 @@ function renderQuizResident(){
   const qAY=quizAY(),isPast=qAY!==CURRENT_ACADEMIC_YEAR;
   if(isPast&&QUIZ_PAST.ay!==qAY&&QUIZ_PAST.state==="idle")loadQuizPast(qAY);
   const pastPending=isPast&&QUIZ_PAST.ay!==qAY;
+  if(!kpiSeesAll())loadQuizBoard(qAY);
   const pubQ=quizList().filter(q=>q.published);
   return el("div",{cls:"content"},
     el("div",{st:{marginBottom:"24px"}},
@@ -16225,7 +16316,20 @@ function renderBrDetailModal(){
 // ─── KPI EXECUTIVE OVERVIEW ──────────────────────────────────────────────────
 function renderKPIExecutive(){
   const selYear=STATE.kpiExYear||CURRENT_ACADEMIC_YEAR;
-  const selResId=STATE.kpiExResident||null;
+  // Leadership computes the report from the rows. Everyone else holds only their own rows, so
+  // every figure comes from the database's kpi_report() (SRV) and nobody can be opened.
+  let SRV=null;
+  if(!kpiSeesAll()){
+    const rep=KPI_REPORT[CURRENT_ACADEMIC_YEAR];
+    if(!rep||(rep.state==="ready"&&Date.now()-rep.at>300000))loadKpiReport(CURRENT_ACADEMIC_YEAR);
+    if(!rep||rep.state!=="ready"){
+      const failed=rep&&rep.state==="error";
+      return el("div",{st:{background:"#fdf8f3",minHeight:"100%",padding:"60px 28px"}},
+        el("p",{cls:failed?"alert-red":"sh"},failed?"The Performance Report could not be loaded ("+rep.msg+"). Reload the page to try again.":"Loading the Performance Report\u2026"));
+    }
+    SRV=rep.data;
+  }
+  const selResId=SRV?null:(STATE.kpiExResident||null);
 
   // ── Inject scoped CSS ──
   const oldCss=document.getElementById("kpix-css");
@@ -16574,28 +16678,29 @@ function renderKPIExecutive(){
   function ic(key,sz,color){return '<svg width="'+sz+'" height="'+sz+'" viewBox="0 0 24 24" fill="none" stroke="'+(color||"currentColor")+'" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+svgIcons[key]+'</svg>';}
 
   // ── Data computation (same as before) ──
-  const active=RESIDENTS.filter(r=>r.active!==false);
+  const active=SRV?[]:RESIDENTS.filter(r=>r.active!==false);
   // cv is computed once per resident and handed the existing calcKPI result, so canmedsVerdicts
   // does not recompute it 38 times. Only the podium reads cv; nothing else may depend on the
   // sort order of `scored`, which is why the podium builds its own array below.
   const scored=active.map(r=>{const k=calcKPI(r.id);return{...r,k,cv:canmedsVerdicts(r.id,{k})};})
     .sort((a,b)=>b.k.overall-a.k.overall);
-  const total=scored.length||1;
+  const total=SRV?(Number(SRV.total)||1):(scored.length||1);
   const avgKPI=Math.round(scored.reduce((s,r)=>s+r.k.overall,0)/total);
   const mmScored=scored.filter(r=>r.k.mmPct!=null);
   const tScored=scored.filter(r=>r.k.tPct!=null);
-  const avgMM=mmScored.length?Math.round(mmScored.reduce((s,r)=>s+r.k.mmPct,0)/mmScored.length):0;
-  const avgTeach=tScored.length?Math.round(tScored.reduce((s,r)=>s+r.k.tPct,0)/tScored.length):0;
+  const avgMM=SRV?SRV.avg.mm:mmScored.length?Math.round(mmScored.reduce((s,r)=>s+r.k.mmPct,0)/mmScored.length):0;
+  const avgTeach=SRV?SRV.avg.teach:tScored.length?Math.round(tScored.reduce((s,r)=>s+r.k.tPct,0)/tScored.length):0;
   // Divide by the residents who actually sat a quiz, not by everyone. Counting a no-quiz resident
   // as a zero drags the cohort average down and understates the programme. Same treatment the two
   // attendance averages above already get.
   const qScored=scored.filter(r=>r.k.qAvg!=null);
-  const avgQuiz=qScored.length?Math.round(qScored.reduce((s,r)=>s+r.k.qAvg,0)/qScored.length):0;
+  const avgQuiz=SRV?SRV.avg.quiz:qScored.length?Math.round(qScored.reduce((s,r)=>s+r.k.qAvg,0)/qScored.length):0;
   // Committee used to average KPI_SCORES.commScore, a per-resident points field the committee
   // module no longer writes, so it read 0% while 33 of 46 residents sat on a committee. It is
   // now the share holding a seat, the same rule as the programme KPI column above it.
-  const avgComm=total?Math.round(active.filter(r=>!!r.chiefRole||(COMMITTEES[r.id]||[]).length>0).length/total*100):0;
+  const avgComm=SRV?SRV.avg.comm:total?Math.round(active.filter(r=>!!r.chiefRole||(COMMITTEES[r.id]||[]).length>0).length/total*100):0;
   function achCount(field){
+    if(SRV)return Number(SRV.ach[field])||0;
     return active.filter(r=>{
       const af=getApprovedFields(r.id);const ks=KPI_SCORES[r.id]||{};
       if(field==="publication")return af.has("publication")||ks.bonusPublished||hasPublishedResearch(r.id);
@@ -16621,7 +16726,7 @@ function renderKPIExecutive(){
   // The three CanMEDS-backed standards read RESEARCH_PROJECTS / COMMITTEES, which are empty both
   // when nobody qualifies AND when the load failed. Those two must never look the same, so an
   // unavailable standard is null and renders as "no data", never as 0%.
-  var pkReady=CANMEDS_LOADED&&!CANMEDS_ERR;
+  var pkReady=SRV?true:(CANMEDS_LOADED&&!CANMEDS_ERR);
   function pkShare(n){return Math.round(n/total*100);}
   function pkPct(n,d){return d?Math.round(n/d*100):null;}
   function pkCount(fn){return active.filter(fn).length;}
@@ -16631,20 +16736,20 @@ function renderKPIExecutive(){
   // separately and never scored. The personal bars are SCORING.standards, the same numbers
   // canmedsVerdicts reads -- so this page can never fail a resident whose own KPI page says met.
   // Residents with no data are left out of the denominator rather than counted as failing.
-  var pkMmDen=mmScored.length, pkMmN=mmScored.filter(function(r){return r.k.mmPct>=SCORING.standards.attendance;}).length;
-  var pkQzDen=qScored.length,  pkQzN=qScored.filter(function(r){return r.k.qAvg>=SCORING.standards.quiz;}).length;
+  var pkMmDen=SRV?SRV.pk.mmDen:mmScored.length, pkMmN=SRV?SRV.pk.mmN:mmScored.filter(function(r){return r.k.mmPct>=SCORING.standards.attendance;}).length;
+  var pkQzDen=SRV?SRV.pk.qzDen:qScored.length,  pkQzN=SRV?SRV.pk.qzN:qScored.filter(function(r){return r.k.qAvg>=SCORING.standards.quiz;}).length;
   function pkPublished(r){return (RESEARCH_PROJECTS[r.id]||[]).some(function(p){return p.status==="published";});}
-  var pkPubN=pkReady?pkCount(pkPublished):null;
+  var pkPubN=SRV?SRV.pk.pubN:pkReady?pkCount(pkPublished):null;
   // Counted exclusively: a resident who has published is not also counted as in progress. If the
   // two should instead be cumulative, delete the pkPublished guard and nothing else changes.
-  var pkIrbN=pkReady?pkCount(function(r){
+  var pkIrbN=SRV?SRV.pk.irbN:pkReady?pkCount(function(r){
     if(pkPublished(r))return false;
     return (RESEARCH_PROJECTS[r.id]||[]).some(function(p){
       return p.status==="irb_approved"||p.status==="submitted";});
   }):null;
   // Chief and Co-Chief are barred from holding a seat but oversee every committee, so they count
   // here exactly as they do in the resident-level Collaborator verdict.
-  var pkCommN=pkReady?pkCount(function(r){
+  var pkCommN=SRV?SRV.pk.commN:pkReady?pkCount(function(r){
     return !!r.chiefRole||(COMMITTEES[r.id]||[]).length>0;}):null;
   var pkQiN=achCount("qi");
   // op is carried per standard rather than derived from kind: the programme spec sets attendance
@@ -16783,14 +16888,17 @@ function renderKPIExecutive(){
   // data" and is never fetched.
   var ayClosed=kpiYears().filter(function(y){return y<CURRENT_ACADEMIC_YEAR;});
   var ayMissing=ayClosed.filter(function(y){return !KPI_PAST[y];});
-  if(ayMissing.length)loadKpiPastYears(ayMissing);
-  var ayShareNow=kpiStandardsShare(CURRENT_ACADEMIC_YEAR,scored);
+  if(ayMissing.length&&!SRV)loadKpiPastYears(ayMissing);
+  var ayShareNow=SRV?(SRV.std.applicable?Math.round(SRV.std.met/SRV.std.applicable*100):null):kpiStandardsShare(CURRENT_ACADEMIC_YEAR,scored);
   var ayYears=[0,1,2,3].map(function(i){
     var y=CURRENT_ACADEMIC_YEAR-i,has=i===0||ayClosed.indexOf(y)>=0,b=KPI_PAST[y];
-    var score=i===0?ayShareNow:(has&&b&&b.state==="ready"?kpiStandardsShare(y):null);
-    var status=i===0?null:!has?"No data":(b&&b.state==="error")?"Not loaded":(score==null?"Loading":score+"% met");
+    var score=i===0?ayShareNow:SRV?(has&&KPI_YEAR_SHARES[y]!=null?Number(KPI_YEAR_SHARES[y]):null)
+      :(has&&b&&b.state==="ready"?kpiStandardsShare(y):null);
+    var status=i===0?null:!has?"No data":(!SRV&&b&&b.state==="error")?"Not loaded":(score==null?(SRV?"Not available":"Loading"):score+"% met");
     return{y:String(y)+" - "+String(y+1).slice(2),active:i===0,score:score,status:status};
   });
+  // Leadership's browser keeps the closed years' figures saved for everyone else (kpiSaveYearShares).
+  if(!SRV){var ayShNow={};[1,2,3].forEach(function(i){if(ayYears[i].score!=null)ayShNow[CURRENT_ACADEMIC_YEAR-i]=ayYears[i].score;});kpiSaveYearShares(ayShNow);}
   var W=460, svgH=140, baseY=svgH-5;
   // Peak height follows the score: 0% is a low ridge, 100% fills the card. A year without a
   // figure stays a ghost ridge, so the skyline keeps its four places and reads as a timeline.
@@ -16853,7 +16961,9 @@ function renderKPIExecutive(){
   // two real failures. Beyond that ties are broken by name: with at most 6 applicable standards
   // across 38 residents, ties are the normal case, and ordering them by any residual number
   // would smuggle back the aggregate this model exists to remove.
-  var podRanked=scored.filter(function(r){return r.cv.applicable>0;}).slice().sort(function(a,b){
+  var podRanked=SRV?(SRV.podium||[]).map(function(p){var r=resById(p.id);
+      return r?Object.assign({},r,{cv:{met:p.met,applicable:p.applicable,notMet:p.applicable-p.met}}):null;}).filter(Boolean)
+    :scored.filter(function(r){return r.cv.applicable>0;}).slice().sort(function(a,b){
     return (b.cv.met-a.cv.met)||(a.cv.notMet-b.cv.notMet)||a.name.localeCompare(b.name);
   });
   var podTop5=podRanked.slice(0,Math.min(5,podRanked.length));
@@ -16889,20 +16999,20 @@ function renderKPIExecutive(){
   var perfDims=[
     // mmPct/tPct/qAvg are null - not 0 - when there is nothing to average, so every value
     // function may return null and null rows are dropped rather than ranked last.
-    {label:"Quiz average",unit:"%",note:"Across published quizzes",
+    {key:"quiz",label:"Quiz average",unit:"%",note:"Across published quizzes",
      val:function(r){return ppQuizzesSat(r.id)?r.k.qAvg:null;},
      none:"No quiz has been sat yet."},
-    {label:"Morning Meeting attendance",unit:"%",note:"Of sessions they were rostered for",
+    {key:"mm",label:"Morning Meeting attendance",unit:"%",note:"Of sessions they were rostered for",
      val:function(r){return r.k.mmPct;},
      none:"No morning meeting attendance recorded yet."},
-    {label:"Academic Day attendance",unit:"%",note:"Of academic days held",
+    {key:"teach",label:"Academic Day attendance",unit:"%",note:"Of academic days held",
      val:function(r){return r.k.tPct;},
      none:"No academic day attendance recorded yet."},
     // counts, not percentages: a "leader" on zero is not a leader, so zeros are dropped too
-    {label:"Sessions presented",unit:"",note:"Morning Meeting",count:true,
+    {key:"pres",label:"Sessions presented",unit:"",note:"Morning Meeting",count:true,
      val:function(r){return r.k.presCount;},
      none:"No resident has presented yet."},
-    {label:"Publications",unit:"",note:"Published, this training",count:true,
+    {key:"pubs",label:"Publications",unit:"",note:"Published, this training",count:true,
      val:function(r){return (RESEARCH_PROJECTS[r.id]||[]).filter(function(p){
        return p.status==="published";}).length;},
      none:"No publication is on file yet.",
@@ -16915,7 +17025,9 @@ function renderKPIExecutive(){
     if(d.needsCanmeds&&!pkReady){
       rows='<p class="pp-none">Research records could not be loaded, so this ranking is not shown.</p>';
     }else{
-      var ranked=scored.map(function(r){return{name:r.name,v:d.val(r)};})
+      // Outside the leadership: the order only, from the database. No value leaves it (PD, 15 Nov 2026).
+      var ranked=SRV?(SRV.perf[d.key]||[]).map(function(id){var r=resById(id);return r?{name:r.name,v:null}:null;}).filter(Boolean)
+        :scored.map(function(r){return{name:r.name,v:d.val(r)};})
         .filter(function(x){return x.v!=null&&(!d.count||x.v>0);})
         .sort(function(a,b){return (b.v-a.v)||a.name.localeCompare(b.name);})
         .slice(0,3);
@@ -16923,7 +17035,7 @@ function renderKPIExecutive(){
         ? ranked.map(function(x,i){
             return '<div class="pp-row pp-'+(i+1)+'"><span class="pp-b">'+(i+1)+'</span>'
               +'<span class="pp-n">'+dnameL(x.name)+'</span>'
-              +'<span class="pp-v">'+x.v+(d.unit?'<span class="u">'+d.unit+'</span>':'')+'</span></div>';
+              +(x.v==null?'':'<span class="pp-v">'+x.v+(d.unit?'<span class="u">'+d.unit+'</span>':'')+'</span>')+'</div>';
           }).join('')+'<div class="pp-sup">'+d.note+'</div>'
         : '<p class="pp-none">'+d.none+'</p>';
     }
@@ -16939,6 +17051,21 @@ function renderKPIExecutive(){
   var publications=[];
   var pubSeen={};
   function pubKey(rid,title){return rid+"|"+String(title||"").trim().toLowerCase();}
+  if(SRV){
+    (SRV.pub_records||[]).forEach(function(rp){
+      var r=resById(rp.rid);if(!r)return;
+      pubSeen[pubKey(rp.rid,rp.title)]=true;
+      publications.push({authorName:r.name,title:rp.title,journal:rp.journal||"",
+        year:rp.published_at?String(rp.published_at).slice(0,4):String(rp.started_year),
+        type:"Publication",authors:""});
+    });
+    (SRV.pub_props||[]).forEach(function(pp){
+      var d=pp.d||{},r=resById(pp.rid);
+      if(d.title&&pubSeen[pubKey(pp.rid,d.title)])return;
+      publications.push({authorName:r?r.name:"Unknown",title:d.title||d.raw||"Research Publication",journal:d.journal||"",
+        year:d.year||String(selYear),type:d.type||"Publication",authors:d.authors||""});
+    });
+  }
   scored.forEach(function(r){
     publishedResearch(r.id).forEach(function(rp){
       pubSeen[pubKey(r.id,rp.title)]=true;
@@ -16947,7 +17074,7 @@ function renderKPIExecutive(){
         type:"Publication",authors:""});
     });
   });
-  KPI_PROPOSALS.filter(function(p){return p.status==="approved"&&p.field_key==="publication"&&pubStage(p)==="published";}).forEach(function(p){
+  (SRV?[]:KPI_PROPOSALS).filter(function(p){return p.status==="approved"&&p.field_key==="publication"&&pubStage(p)==="published";}).forEach(function(p){
     var d=parseNoteL(p.note);
     var res=scored.find(function(r){return r.id===p.resident_id;});
     var title=d.title||d.raw||"Research Publication";
@@ -17206,6 +17333,7 @@ function renderKPIExecutive(){
     var podCards=wrap.querySelectorAll(".pod-card[data-rid]");
     podCards.forEach(function(card){
       card.addEventListener("click",function(){
+        if(SRV)return;   // outside the leadership a podium card opens nobody's breakdown
         var rid=card.dataset.rid;
         set({kpiExResident:rid});
         setTimeout(function(){var drEl=document.getElementById("kpix-drilldown");if(drEl)drEl.scrollIntoView({behavior:"smooth"});},60);
@@ -21530,6 +21658,7 @@ function rsFormLine(rid){
         loadKpiQuarterly();
         loadKpiProposals();
         loadCanmeds();
+        loadKpiCampaignYears();
         loadOncallData();
         loadOncallSlots();
         loadOncallPrefs();
