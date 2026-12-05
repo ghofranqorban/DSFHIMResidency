@@ -6996,7 +6996,8 @@ function scLevel(list,lv){
   const rots=MANDATORY.map(m=>{
     const xs=g.map(s=>s.rots.find(r=>r.m===m)).filter(r=>r.s>0);
     if(!xs.length)return{m,none:true};
-    return{m,s:xs[0].s,avgW:scMean(xs.map(r=>r.w)),share:scMean(xs.map(r=>Math.min(r.w,r.s)/r.s)),n:xs.length};
+    return{m,s:xs[0].s,avgW:scMean(xs.map(r=>r.w)),share:scMean(xs.map(r=>Math.min(r.w,r.s)/r.s)),
+      shareMin:scMean(xs.map(r=>Math.min(r.w,r.s*SCFHS_FLOOR)/(r.s*SCFHS_FLOOR))),n:xs.length};
   });
   return{lv,n:g.length,full:agg("pct"),stage:agg("stagePct"),floor:agg("floorPct"),expected:g[0].expected,junior:g[0].junior,
     rots,behind:rots.filter(r=>!r.none).sort((a,b)=>a.share-b.share)};
@@ -7206,7 +7207,8 @@ function rotTrackStats(){
   // Programme-wide gap: the rotation whose stage requirement is least covered, all levels together.
   const prog=MANDATORY.map(m=>{
     const xs=list.map(s=>s.rots.find(r=>r.m===m)).filter(r=>r.s>0);
-    return{m,share:scMean(xs.map(r=>Math.min(r.w,r.s)/r.s)),below:list.filter(s=>s.rots.find(r=>r.m===m).below).length,n:xs.length};
+    return{m,share:scMean(xs.map(r=>Math.min(r.w,r.s)/r.s)),below:list.filter(s=>s.rots.find(r=>r.m===m).below).length,
+      notFull:list.filter(s=>{const r=s.rots.find(x=>x.m===m);return r.w<r.t;}).length,n:xs.length};
   }).filter(x=>x.n).sort((a,b)=>a.share-b.share);
   const lvl=["R1","R2","R3","R4"].includes(STATE.rotTrackLvl)?STATE.rotTrackLvl:"all";
   const shown=lvl==="all"?list:list.filter(s=>s.res.level===lvl);
@@ -7251,13 +7253,16 @@ function rotTrackStats(){
       name,el("td",null,s.res.level),...cells,below);
     return open?[tr,working(s)]:[tr];
   };
+  // The gaps table can be read against the full requirement or against the minimum (half of it).
+  const gapMin=STATE.scGap==="min",minPc=Math.round(SCFHS_FLOOR*100);
   const heatCell=r=>{
     if(r.none)return el("td",{cls:"na"},"not required");
-    const k=r.share>=1?"ok":(r.share>=SCFHS_FLOOR?"near":"low");
+    const v=gapMin?r.shareMin:r.share,need=gapMin?r.s*SCFHS_FLOOR:r.s;
+    const k=v>=1?"ok":(v>=.5?"near":"low");
     const bg={ok:"rgba(127,184,156,.3)",near:"rgba(224,192,112,.34)",low:"rgba(201,106,74,.17)"}[k];
     return el("td",{cls:"c",st:{background:bg,color:SC_TONE[k].ink}},
-      scPc(r.share),
-      el("small",null,scWk(r.avgW)+" of "+r.s+" wk"));
+      scPc(v),
+      el("small",null,scWk(r.avgW)+" of "+scWk(need)+" wk"));
   };
   return el("div",{cls:"sc"},
     el("div",{cls:"sc-eyebrow"},"SCFHS curriculum"),
@@ -7308,19 +7313,23 @@ function rotTrackStats(){
           el("span",null,r.m),el("span",null,scWk(r.avgW)+" of "+r.s+" wk · "+scPc(r.share)))))
     )),
     el("div",{cls:"sc-h"},"Where the gaps are"),
-    el("div",{cls:"sc-hsub"},
-      "Each cell is the average share of that level's requirement covered, with the average weeks done. Green meets it in full, amber is at or above "+
-      Math.round(SCFHS_FLOOR*100)+"%, terracotta is below that. The last column counts residents under the minimum requirement for the whole programme."),
+    el("div",{cls:"sc-hsub"},gapMin?
+      ("Measured against the minimum requirement, "+minPc+"% of the weeks for each level. Each cell is the average share of that minimum covered, with the average weeks done. Green meets the minimum, amber is at least half way to it, terracotta is below that. The last column counts residents under the minimum."):
+      ("Measured against the full requirement for each level. Each cell is the average share covered, with the average weeks done. Green meets it in full, amber is at least half way, terracotta is below that. The last column counts residents who have not completed the full weeks.")),
+    el("div",{cls:"sc-tools",st:{marginTop:"14px"}},
+      el("div",{cls:"sc-seg"},
+        el("button",{cls:gapMin?"":"on",onClick:()=>set({scGap:"full"})},"Full requirement"),
+        el("button",{cls:gapMin?"on":"",onClick:()=>set({scGap:"min"})},"Minimum requirement ("+minPc+"%)"))),
     el("div",{cls:"sc-scroll"},el("table",{cls:"sc-tbl sc-heat"},
       el("thead",null,el("tr",null,el("th",null,"Rotation"),
-        ...levels.map(L=>el("th",{st:{textAlign:"center"}},L.lv+" · "+(L.junior?"junior":"full"))),
-        el("th",{cls:"num"},"Under minimum"))),
+        ...levels.map(L=>el("th",{st:{textAlign:"center"}},L.lv+" · "+(L.junior?"junior years":"all four years"))),
+        el("th",{cls:"num"},gapMin?"Under minimum":"Short of full"))),
       el("tbody",null,...MANDATORY.map(m=>{
         const p=prog.find(x=>x.m===m);
         return el("tr",null,
           el("td",{st:{fontWeight:"600"}},m),
           ...levels.map(L=>heatCell(L.rots.find(r=>r.m===m))),
-          el("td",{cls:"num",st:{color:"#443C2F"}},p?(p.below+" of "+list.length):"—"));
+          el("td",{cls:"num",st:{color:"#443C2F"}},p?((gapMin?p.below:p.notFull)+" of "+list.length):"—"));
       })))),
     el("div",{cls:"sc-h"},"By resident"),
     el("div",{cls:"sc-hsub"},"Lowest first within each level. Select a row to see the working, rotation by rotation."),
