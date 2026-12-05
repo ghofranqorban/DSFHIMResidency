@@ -1579,15 +1579,15 @@ async function loadRotaHistory(force){
   render();
 }
 // Cumulative weeks per rotation across every year on record for one resident.
-function histWeeksFor(resId,onlyYear){
+function histWeeksFor(resId,onlyYear,keep){
   const acc={};
   const per=(HIST_ROTA&&HIST_ROTA.byRes[resId])||{};
   Object.keys(per).forEach(ay=>{
     if(onlyYear!=null&&Number(ay)!==Number(onlyYear))return;
-    Object.keys(per[ay]).forEach(blk=>per[ay][blk].forEach(c=>{
+    Object.keys(per[ay]).forEach(blk=>{if(keep&&!keep(Number(ay),Number(blk)))return;per[ay][blk].forEach(c=>{
       if(c.rot)acc[c.rot]=(acc[c.rot]||0)+c.weeks;
       if(c.leaveWeeks>0)acc["Annual Leave"]=(acc["Annual Leave"]||0)+c.leaveWeeks;
-    }));
+    });});
   });
   return acc;
 }
@@ -2136,6 +2136,8 @@ async function loadAcademicYears(){
     applyModuleSettings(setting("modules"));
     applyPrivilegeSettings(setting("privileges"));
     applyReviewPeriods(setting("review_periods"));
+    applyScfhsExempt(setting("scfhs_exempt"));
+    applyOfficialNames(setting("official_names"));
     KPI_YEAR_SHARES=(v=>(v&&typeof v==="object"&&!Array.isArray(v))?v:{})(setting("kpi_year_shares"));
     // An empty table is treated like a missing one: the built-in lists stay, and nothing goes blank.
     LISTS_ERR=(rc.error&&rc.error.message)||(ac.error&&ac.error.message)||null;
@@ -6796,7 +6798,7 @@ function syncScfhsCols(wrap,a,b){
 }
 
 function rotTrackCumulative(){
-  const all=visRes().filter(r=>histYearsFor(r.id).length);
+  const all=visRes().filter(r=>histYearsFor(r.id).length&&!scfhsExempt(r.id));
   if(!all.length)return el("div",{cls:"card"},"No rota history to compare yet.");
   const lvls=["R1","R2","R3","R4"].filter(l=>all.some(r=>r.level===l));
   const lvl=lvls.includes(STATE.rotTrackLvl)?STATE.rotTrackLvl:"all";
@@ -6905,13 +6907,478 @@ function rotTrackCumulative(){
   new ResizeObserver(sync).observe(wrap);
   return out;
 }
+// ─── ROTATION TRACKER: SCFHS statistics (PD, deputy PD, DIO, CEO) ──────────────────────────────────
+// One percentage per resident, a summary per level, the gaps per rotation, and a plain table
+// for the Training Program Committee minutes. Built on the same weeks and requirements as the
+// Cumulative vs SCFHS tab: histWeeksFor, scfhsWeeks, SCFHS_JUNIOR / SCFHS_TOTAL, SCFHS_FLOOR.
+// Residents who are not SCFHS trainees (Arab Board) are left out of every SCFHS figure. The
+// list is kept in portal_settings under "scfhs_exempt" as {ids:[...]} and ticked on this page.
+let SCFHS_EXEMPT=[];
+function applyScfhsExempt(v){SCFHS_EXEMPT=(v&&Array.isArray(v.ids))?v.ids.map(Number).filter(Number.isFinite):[];}
+function scfhsExempt(id){return SCFHS_EXEMPT.includes(Number(id));}
+// Names as they stand in Mumaris, for anything that leaves the portal. Kept in portal_settings
+// under "official_names" as {names:{"<resident id>":"<name>"}}; where none is entered the portal
+// name is used and the page says so.
+let SCFHS_NAMES={};
+function applyOfficialNames(v){SCFHS_NAMES=(v&&v.names&&typeof v.names==="object")?v.names:{};}
+function scOfficial(res){const n=SCFHS_NAMES[res.id];return (n&&String(n).trim())||res.name;}
+async function scSaveNames(names){
+  const{error}=await sb.from("portal_settings").upsert({key:"official_names",value:{names},updated_at:new Date().toISOString(),updated_by:STATE.user.profileId},{onConflict:"key"});
+  if(error){showToast("Not saved: "+error.message);return;}
+  SCFHS_NAMES=names;STATE.scNamesEdit=null;showToast("Saved.","success");render();
+}
+function scCanSee(){return !!STATE.user&&isPdRole(STATE.user.role);}
+async function scSaveExempt(ids){
+  const{error}=await sb.from("portal_settings").upsert({key:"scfhs_exempt",value:{ids},updated_at:new Date().toISOString(),updated_by:STATE.user.profileId},{onConflict:"key"});
+  if(error){showToast("Not saved: "+error.message);return;}
+  SCFHS_EXEMPT=ids;STATE.scExemptEdit=null;showToast("Saved.","success");render();
+}
+// A block of a past year is finished; a block of the current year is finished once the next
+// one has started (block lengths are not uniform, so the end is never worked out from a length).
+// Block 13 of the current year counts once the year has turned over.
+function scBlockDone(ay,blk){
+  if(ay<CURRENT_ACADEMIC_YEAR)return true;
+  if(ay>CURRENT_ACADEMIC_YEAR||blk>=13)return false;
+  const next=blockStartDate(blk+1,ay);
+  return !!next&&new Date()>=next;
+}
+function scMode(){return STATE.scMode==="done"?"done":"all";}
+function scCum(resId){return scMode()==="all"?histWeeksFor(resId):histWeeksFor(resId,null,scBlockDone);}
+// How far into the current year the count reaches: the last block counted and the weeks up to it.
+function scYearReach(){
+  let last=0;
+  if(scMode()==="all"){
+    Object.keys(HIST_ROTA.byRes).forEach(rid=>Object.keys(HIST_ROTA.byRes[rid][CURRENT_ACADEMIC_YEAR]||{}).forEach(b=>{last=Math.max(last,Number(b));}));
+  }else{
+    for(let b=1;b<=13;b++)if(scBlockDone(CURRENT_ACADEMIC_YEAR,b))last=b;
+  }
+  let w=0;for(let b=1;b<=last;b++)w+=blockWeeks(b,CURRENT_ACADEMIC_YEAR);
+  let end=null;
+  if(last>=1&&last<13){const n=blockStartDate(last+1,CURRENT_ACADEMIC_YEAR);if(n)end=new Date(n.getTime()-86400000);}
+  return{last,w,end};
+}
+function scDate(d){return d?d.getDate()+" "+["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][d.getMonth()]+" "+d.getFullYear():"";}
+// Share of the stage a resident on an even pace would have covered by now. R1-R2 are measured
+// over the two junior years, R3-R4 over all four.
+function scExpected(level,yearWeeks){
+  const n={R1:1,R2:2,R3:3,R4:4}[level]||1;
+  return Math.min(1,((n-1)*52+yearWeeks)/(n<=2?104:208));
+}
+// One resident. Weeks are capped at the requirement rotation by rotation, so a surplus in one
+// rotation never hides a shortfall in another.
+function scStat(res,yearWeeks){
+  const cum=scCum(res.id),junior=res.level==="R1"||res.level==="R2",stage=junior?SCFHS_JUNIOR:SCFHS_TOTAL;
+  let got=0,need=0,sGot=0,sNeed=0,fGot=0,fNeed=0;
+  const rots=MANDATORY.map(m=>{
+    const w=scfhsWeeks(cum,m),t=SCFHS_TOTAL[m]||0,s=stage[m]||0;
+    got+=Math.min(w,t);need+=t;sGot+=Math.min(w,s);sNeed+=s;
+    fGot+=Math.min(w,t*SCFHS_FLOOR);fNeed+=t*SCFHS_FLOOR;
+    return{m,w,t,s,below:t>0&&w<t*SCFHS_FLOOR,short:t>0&&w>=t*SCFHS_FLOOR&&w<t};
+  });
+  return{res,junior,rots,got,need,sGot,sNeed,
+    pct:need?got/need:0,stagePct:sNeed?sGot/sNeed:0,floorPct:fNeed?fGot/fNeed:0,
+    below:rots.filter(x=>x.below),short:rots.filter(x=>x.short),applies:rots.filter(x=>x.t>0).length,
+    expected:scExpected(res.level,yearWeeks),
+    yearsShort:Math.max(0,({R1:1,R2:2,R3:3,R4:4}[res.level]||1)-histYearsFor(res.id).length)};
+}
+function scStats(){
+  const reach=scYearReach();
+  const list=visRes().filter(r=>!scfhsExempt(r.id)&&["R1","R2","R3","R4"].includes(r.level)).map(r=>scStat(r,reach.w));
+  const ord={R1:0,R2:1,R3:2,R4:3};
+  list.sort((a,b)=>ord[a.res.level]-ord[b.res.level]||a.stagePct-b.stagePct||a.res.name.localeCompare(b.res.name));
+  return{list,reach};
+}
+function scMean(a){return a.length?a.reduce((x,y)=>x+y,0)/a.length:0;}
+function scLevel(list,lv){
+  const g=list.filter(s=>s.res.level===lv);
+  if(!g.length)return null;
+  const agg=k=>{const v=g.map(s=>s[k]);return{avg:scMean(v),min:Math.min(...v),max:Math.max(...v)};};
+  const rots=MANDATORY.map(m=>{
+    const xs=g.map(s=>s.rots.find(r=>r.m===m)).filter(r=>r.s>0);
+    if(!xs.length)return{m,none:true};
+    return{m,s:xs[0].s,avgW:scMean(xs.map(r=>r.w)),share:scMean(xs.map(r=>Math.min(r.w,r.s)/r.s)),n:xs.length};
+  });
+  return{lv,n:g.length,full:agg("pct"),stage:agg("stagePct"),floor:agg("floorPct"),expected:g[0].expected,junior:g[0].junior,
+    rots,behind:rots.filter(r=>!r.none).sort((a,b)=>a.share-b.share)};
+}
+function scPc(x){return Math.round(x*100)+"%";}
+function scWk(x){return (Math.round(x*10)/10)+"";}
+// A list of rotations in words. Early in training the list is nearly everything, so it is
+// said the short way round.
+function scListText(s,items){
+  if(!items.length)return "None";
+  if(items.length===s.applies)return "All "+s.applies+" rotations";
+  const rest=s.rots.filter(x=>x.t>0&&!items.includes(x)).map(x=>x.m);
+  if(rest.length<=3&&rest.length<items.length)return "All except "+rest.join(", ");
+  if(items.length>4)return items.length+" of "+s.applies+": "+items.map(x=>x.m).join(", ");
+  return items.map(x=>x.m+" ("+x.w+" of "+x.t+" wk)").join(", ");
+}
+function scBelowText(s){return scListText(s,s.below);}
+// Against the pace line: at or ahead, within ten points, or further behind.
+function scTone(s){
+  const gap=s.stagePct-s.expected;
+  return gap>=0?"ok":(gap>=-.1?"near":"low");
+}
+const SC_TONE={ok:{fill:"#7FB89C",ink:"#26523A",word:"On pace"},near:{fill:"#E0C070",ink:"#6a4c10",word:"Slightly behind"},low:{fill:"#D98E6A",ink:"#9d4a2a",word:"Behind"}};
+function scStyles(){
+  if(document.getElementById("sc-styles"))return;
+  const s=document.createElement("style");s.id="sc-styles";
+  s.textContent=
+    ".sc{color:#1F1A12}"+
+    ".sc-eyebrow{font-size:.62rem;font-weight:700;letter-spacing:.15em;text-transform:uppercase;color:#a94e2c;margin-bottom:8px}"+
+    ".sc-title{font-family:'Playfair Display',Georgia,serif;font-weight:700;font-size:1.55rem;letter-spacing:-.01em;line-height:1.15}"+
+    ".sc-lede{font-size:.87rem;color:#443C2F;line-height:1.6;margin-top:10px;max-width:68ch}"+
+    ".sc-tools{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-top:22px}"+
+    ".sc-seg{display:inline-flex;background:#F6EFE2;border-radius:999px;padding:3px}"+
+    ".sc-seg button{border:none;background:transparent;font:inherit;font-size:.78rem;font-weight:600;color:#5C5345;padding:7px 16px;border-radius:999px;cursor:pointer;width:auto}"+
+    ".sc-seg button.on{background:#1F1A12;color:#FEFBF3}"+
+    ".sc-btn{background:transparent;color:#1F1A12;border:1px solid rgba(31,26,18,.2);border-radius:999px;padding:8px 18px;font:inherit;font-size:.78rem;font-weight:600;cursor:pointer;width:auto}"+
+    ".sc-btn:hover{background:#F6EFE2}.sc-btn.solid{background:#a94e2c;border-color:#a94e2c;color:#FEFBF3}.sc-btn.solid:hover{background:#9d4a2a}"+
+    ".sc-figs{display:grid;grid-template-columns:repeat(4,1fr);margin-top:26px;border-top:1px solid rgba(31,26,18,.12);border-bottom:1px solid rgba(31,26,18,.12)}"+
+    ".sc-fig{padding:22px 18px 22px 0}.sc-fig+.sc-fig{padding-left:22px;border-left:1px solid rgba(31,26,18,.08)}"+
+    ".sc-fig b{display:block;font-family:'Playfair Display',Georgia,serif;font-weight:700;font-size:1.9rem;line-height:1;letter-spacing:-.02em;font-variant-numeric:tabular-nums}"+
+    ".sc-fig b small{font-family:'Inter',system-ui,sans-serif;font-size:.84rem;font-weight:600;color:#5C5345;letter-spacing:0;margin-left:6px}"+
+    ".sc-fig span{display:block;font-size:.78rem;color:#5C5345;line-height:1.45;margin-top:10px}"+
+    ".sc-h{font-family:'Playfair Display',Georgia,serif;font-weight:700;font-size:1.15rem;margin-top:48px}"+
+    ".sc-hsub{font-size:.78rem;color:#5C5345;line-height:1.55;margin-top:6px;max-width:72ch}"+
+    ".sc-lv{display:grid;grid-template-columns:92px 150px minmax(180px,1fr) minmax(220px,1.15fr);gap:28px;align-items:center;padding:20px 0;border-bottom:1px solid rgba(31,26,18,.08)}"+
+    ".sc-lv:first-of-type{margin-top:10px;border-top:1px solid rgba(31,26,18,.12)}"+
+    ".sc-lv .who b{font-family:'Playfair Display',Georgia,serif;font-size:1.15rem;font-weight:700}.sc-lv .who span{display:block;font-size:.78rem;color:#5C5345;margin-top:2px}"+
+    ".sc-lv .big{font-family:'Playfair Display',Georgia,serif;font-size:1.9rem;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}"+
+    ".sc-cap{font-size:.78rem;color:#5C5345;margin-top:6px;line-height:1.4}"+
+    ".sc-range{position:relative;height:8px;border-radius:99px;background:rgba(31,26,18,.08);margin:18px 0 8px}"+
+    ".sc-range i{position:absolute;top:0;bottom:0;border-radius:99px;background:#CDB899}"+
+    ".sc-range u{position:absolute;top:-4px;width:16px;height:16px;margin-left:-8px;border-radius:50%;background:#1F1A12;border:3px solid #FEFBF3}"+
+    ".sc-range s{position:absolute;top:-7px;bottom:-7px;width:2px;margin-left:-1px;background:#a94e2c}"+
+    ".sc-ends{display:flex;justify-content:space-between;font-size:.78rem;color:#5C5345;font-variant-numeric:tabular-nums}"+
+    ".sc-gap{display:flex;justify-content:space-between;gap:12px;font-size:.84rem;padding:4px 0}.sc-gap span:last-child{color:#5C5345;font-variant-numeric:tabular-nums;white-space:nowrap}"+
+    ".sc-tbl{width:100%;border-collapse:collapse;margin-top:14px}"+
+    ".sc-tbl th{text-align:left;font-size:.68rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#5C5345;padding:10px 10px;border-bottom:1px solid rgba(31,26,18,.16);background:transparent;vertical-align:bottom}"+
+    ".sc-tbl td{padding:11px 10px;border-bottom:1px solid rgba(31,26,18,.07);font-size:.84rem;vertical-align:middle}"+
+    ".sc-tbl .num{text-align:right;font-variant-numeric:tabular-nums}.sc-tbl th.num{text-align:right}"+
+    ".sc-tbl tr.rowlink{cursor:pointer}.sc-tbl tr.rowlink:hover td{background:#F9F3E8}"+
+    ".sc-tbl tr.grp td{padding:22px 10px 8px;font-size:.62rem;font-weight:700;letter-spacing:.15em;text-transform:uppercase;color:#a94e2c;border-bottom:1px solid rgba(31,26,18,.16)}"+
+    ".sc-heat td.c{text-align:center;font-variant-numeric:tabular-nums;font-weight:700;font-size:.84rem;border-left:3px solid #FEFBF3}"+
+    ".sc-heat td.c small{display:block;font-weight:500;font-size:.68rem;margin-top:2px}"+
+    ".sc-heat td.na{text-align:center;color:#6E6455;font-size:.78rem;font-weight:500}"+
+    ".sc-meter{position:relative;height:8px;border-radius:99px;background:rgba(31,26,18,.08);min-width:120px}"+
+    ".sc-meter i{position:absolute;left:0;top:0;bottom:0;border-radius:99px}"+
+    ".sc-meter s{position:absolute;top:-4px;bottom:-4px;width:2px;margin-left:-1px;background:#1F1A12}"+
+    ".sc-two{display:flex;align-items:center;gap:12px}.sc-two b{min-width:42px;text-align:right;font-variant-numeric:tabular-nums}"+
+    ".sc-note{font-size:.78rem;color:#5C5345;margin-top:3px;white-space:nowrap}"+
+    ".sc-work{background:#F9F3E8}.sc-work td{font-size:.78rem;padding:7px 10px}"+
+    ".sc-chips{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:12px}.sc-chips label{display:inline-flex;align-items:center;gap:7px;font-size:.84rem;cursor:pointer}.sc-chips input{width:auto}"+
+    ".sc-names{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px 24px;margin-top:14px}.sc-names label{display:grid;grid-template-columns:150px 1fr;gap:10px;align-items:center;font-size:.84rem}"+
+    ".sc-sheet{display:none;background:#fff;color:#1F1A12;-webkit-print-color-adjust:exact;print-color-adjust:exact}"+
+    ".sp-head{display:flex;justify-content:space-between;align-items:flex-end;gap:24px;padding-bottom:6px;border-bottom:2px solid #1F1A12}"+
+    ".sp-eyebrow{font-size:7pt;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#a94e2c}"+
+    ".sp-title{font-family:'Playfair Display',Georgia,serif;font-weight:700;font-size:18pt;line-height:1.15;margin-top:4px}"+
+    ".sp-meta{text-align:right;font-size:8pt;color:#443C2F;line-height:1.55;white-space:nowrap}.sp-meta b{color:#1F1A12}"+
+    ".sp-sum{display:grid;grid-template-columns:repeat(4,1fr);margin:9px 0 0}"+
+    ".sp-sum>div{padding:2px 10px;border-left:1px solid rgba(31,26,18,.18)}.sp-sum>div:first-child{padding-left:0;border-left:none}"+
+    ".sp-sum b{font-family:'Playfair Display',Georgia,serif;font-size:13pt;font-weight:700}.sp-sum b span{font-family:'Inter',system-ui,sans-serif;font-size:7pt;font-weight:700;letter-spacing:.14em;color:#a94e2c;margin-right:8px;vertical-align:middle}"+
+    ".sp-sum p{font-size:7pt;color:#443C2F;line-height:1.45;margin-top:2px}"+
+    ".sc-sheet table.sp{width:100%;border-collapse:collapse;margin-top:6px}"+
+    ".sc-sheet table.sp th{font-size:6.5pt;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#1F1A12;padding:3px 2px;border:none;border-bottom:1px solid #1F1A12;text-align:center;background:none;vertical-align:bottom}"+
+    ".sc-sheet table.sp th small{display:block;font-size:6pt;font-weight:500;letter-spacing:0;text-transform:none;color:#5C5345;margin-top:1px}"+
+    ".sc-sheet table.sp th.l,.sc-sheet table.sp td.l{text-align:left}"+
+    ".sc-sheet table.sp td{font-size:7.5pt;padding:1.2px 1px;border:none;border-bottom:1px solid rgba(31,26,18,.12);text-align:center;font-variant-numeric:tabular-nums;background:none;color:#1F1A12;vertical-align:middle}"+
+    ".sc-sheet table.sp td.n{text-align:left;font-weight:600;white-space:nowrap;padding-right:10px}"+
+    ".sc-sheet table.sp td.p{font-weight:700}.sc-sheet table.sp td.sep,.sc-sheet table.sp th.sep{border-left:1px solid rgba(31,26,18,.25)}"+
+    ".sc-sheet table.sp td i{display:block;font-style:normal;border-radius:3px;padding:1px 0;margin:0 1px}"+
+    ".sp-full{background:#CFE5D8;color:#1d4530}.sp-min{background:#F3E4B5;color:#5a3f0a}.sp-under{background:#F4D6C8;color:#8a3d20;font-weight:700}"+
+    ".sc-sheet table.sp tr.g td{text-align:left;padding:5px 0 2px;font-size:7pt;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#a94e2c;border-bottom:1px solid #1F1A12}"+
+    ".sc-sheet table.sp tr.g td span{float:right;letter-spacing:.04em;text-transform:none;color:#443C2F;font-weight:600}"+
+    ".sc-sheet table.sp tr{break-inside:avoid}"+
+    ".sp-foot{display:flex;gap:28px;margin-top:6px;break-inside:avoid;font-size:6.8pt;color:#443C2F;line-height:1.5}.sp-foot>div{flex:1}"+
+    ".sp-key{display:flex;gap:6px 14px;flex-wrap:wrap;margin-bottom:4px}.sp-key span{display:inline-flex;align-items:center;gap:5px}.sp-key i{display:inline-block;width:18px;height:10px;border-radius:2px}"+
+    "@media (max-width:860px){.sc-figs{grid-template-columns:1fr 1fr}.sc-fig:nth-child(3){padding-left:0;border-left:none}.sc-fig:nth-child(n+3){border-top:1px solid rgba(31,26,18,.08)}.sc-lv{grid-template-columns:1fr 1fr;gap:16px}.sc-scroll{overflow-x:auto}.sc-scroll .sc-tbl{min-width:720px}}"+
+    "@media print{body.sc-printing,body.sc-printing .app-layout,body.sc-printing .main-area{background:#fff!important}body.sc-printing .sidebar,body.sc-printing .mob-topbar{display:none!important}body.sc-printing .app-layout{display:block}body.sc-printing .main-area{overflow:visible;height:auto}body.sc-printing .content{max-width:none;padding:0}"+
+    "body.sc-printing .content>*{display:none!important}body.sc-printing .content>.sc{display:block!important}body.sc-printing .sc>*{display:none!important}body.sc-printing .sc>.sc-sheet{display:block!important}body.sc-printing .sc-sheet tr{break-inside:avoid}}";
+  document.head.appendChild(s);
+}
+// The grid for the minutes: weeks completed per rotation for every resident. One definition,
+// used by Copy, Excel and Print alike.
+function scSheet(list,reach){
+  const min=Math.round(SCFHS_FLOOR*100);
+  const head=["Resident","Level","Full met","Minimum met"].concat(MANDATORY.map(m=>(ROT_ABBR[m]||m)+" ("+SCFHS_TOTAL[m]+" wk)"),["Rotations under minimum"]);
+  const rows=list.map(s=>[scOfficial(s.res),s.res.level,scPc(s.pct),scPc(s.floorPct)].concat(s.rots.map(x=>x.w),[s.below.length]));
+  // 0 full requirement met, 1 at or above the minimum, 2 under it; null where the cell is not a rotation.
+  const tiers=list.map(s=>[null,null,null,null].concat(s.rots.map(x=>x.w>=x.t?0:(x.below?2:1)),[null]));
+  const basis=(scMode()==="all"?"Published rota":"Completed blocks")+" to the end of Block "+reach.last+", "+ayLabel(CURRENT_ACADEMIC_YEAR);
+  const notes=[
+    "DSFH Internal Medicine Residency Program, Saudi Board (SCFHS). "+list.length+" residents. "+basis+". Arab Board trainees are not included.",
+    "Each rotation cell is the weeks completed; the figure in the heading is the SCFHS requirement. Full: the SCFHS weeks for all four years. Minimum: "+min+"% of those weeks, rotation by rotation.",
+    "Weeks are capped at the requirement in each rotation, so extra weeks in one rotation do not offset a shortfall in another. Night Duty and Medical Consult count toward GIM/CTU."
+  ];
+  return{head,rows,tiers,notes,basis,title:"SCFHS curriculum coverage"};
+}
+function scPrint(){
+  document.body.classList.add("sc-printing");
+  const pg=document.createElement("style");pg.textContent="@page{size:A4 portrait;margin:9mm 10mm}";document.head.appendChild(pg);
+  const done=()=>{document.body.classList.remove("sc-printing");pg.remove();window.removeEventListener("afterprint",done);};
+  window.addEventListener("afterprint",done);
+  setTimeout(()=>window.print(),30);
+}
+async function scCopy(sheet){
+  const esc=t=>String(t).replace(/&/g,"&amp;").replace(/</g,"&lt;");
+  const bg=["#CFE5D8","#F3E4B5","#F4D6C8"];
+  const html="<table border=\"1\" cellspacing=\"0\" cellpadding=\"4\" style=\"border-collapse:collapse;font-family:Arial,sans-serif;font-size:9pt\"><tr>"+
+    sheet.head.map(h=>"<th style=\"background:#F1EADC\">"+esc(h)+"</th>").join("")+"</tr>"+
+    sheet.rows.map((r,i)=>"<tr>"+r.map((c,j)=>{const t=sheet.tiers[i][j];
+      return "<td style=\"text-align:"+(j<2?"left":"center")+(t==null?"":";background:"+bg[t])+"\">"+esc(c)+"</td>";}).join("")+"</tr>").join("")+"</table>";
+  const text=[sheet.head].concat(sheet.rows).map(r=>r.join("\t")).join("\n");
+  try{
+    if(window.ClipboardItem)await navigator.clipboard.write([new ClipboardItem({"text/html":new Blob([html],{type:"text/html"}),"text/plain":new Blob([text],{type:"text/plain"})})]);
+    else await navigator.clipboard.writeText(text);
+    showToast("Table copied. Paste it into the minutes.","success");
+  }catch(e){showToast("Could not copy: "+e.message);}
+}
+function scExcel(sheet){
+  const aoa=[[sheet.title],[sheet.basis],[]].concat([sheet.head],sheet.rows,[[]],sheet.notes.map(n=>[n]));
+  const ws=XLSX.utils.aoa_to_sheet(aoa);
+  ws["!cols"]=[{wch:28},{wch:7},{wch:10},{wch:13}].concat(MANDATORY.map(()=>({wch:13})),[{wch:22}]);
+  const wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,ws,"SCFHS coverage");
+  XLSX.writeFile(wb,"SCFHS_coverage_"+toLocalYMD(new Date())+".xlsx");
+}
+function scMeter(frac,fill,tick){
+  return el("div",{cls:"sc-meter"},
+    el("i",{st:{width:Math.min(100,frac*100)+"%",background:fill}}),
+    tick!=null?el("s",{st:{left:Math.min(100,tick*100)+"%"}}):null);
+}
+// The printed report for the committee: weeks per rotation for every resident, by level.
+function scSheetEl(list,levels,reach){
+  const min=Math.round(SCFHS_FLOOR*100);
+  const cls=x=>x.w>=x.t?"sp-full":(x.below?"sp-under":"sp-min");
+  const ab=m=>ROT_ABBR[m]||m;
+  const body=[];
+  levels.forEach(L=>{
+    body.push(el("tr",{cls:"g"},el("td",{colspan:String(MANDATORY.length+4)},
+      L.lv+" \u00b7 "+L.n+" resident"+(L.n===1?"":"s"),
+      el("span",null,"Average: full "+scPc(L.full.avg)+" \u00b7 minimum "+scPc(L.floor.avg)))));
+    list.filter(s=>s.res.level===L.lv).forEach(s=>body.push(el("tr",null,
+      el("td",{cls:"n"},scOfficial(s.res)),
+      el("td",{cls:"p"},scPc(s.pct)),el("td",{cls:"p"},scPc(s.floorPct)),
+      ...s.rots.map((x,i)=>el("td",{cls:i?"":"sep"},el("i",{cls:cls(x)},x.w))),
+      el("td",{cls:"sep p"},s.below.length))));
+  });
+  return el("div",{cls:"sc-sheet"},
+    el("div",{cls:"sp-head"},
+      el("div",null,
+        el("div",{cls:"sp-eyebrow"},"DSFH Internal Medicine Residency Program \u00b7 Saudi Board"),
+        el("div",{cls:"sp-title"},"SCFHS curriculum coverage")),
+      el("div",{cls:"sp-meta"},
+        el("div",null,el("b",null,"Training Program Committee")),
+        el("div",null,scDate(new Date())+" \u00b7 "+list.length+" residents"),
+        el("div",null,(scMode()==="all"?"Published rota":"Completed blocks")+" to the end of Block "+reach.last+", "+ayLabel(CURRENT_ACADEMIC_YEAR)))),
+    el("div",{cls:"sp-sum"},...levels.map(L=>el("div",null,
+      el("b",null,el("span",null,L.lv),scPc(L.full.avg)),
+      el("p",null,"of full \u00b7 range "+scPc(L.full.min)+" to "+scPc(L.full.max)),
+      el("p",null,"Behind: "+L.behind.slice(0,3).map(r=>ab(r.m)).join(", "))))),
+    el("table",{cls:"sp"},
+      el("thead",null,el("tr",null,
+        el("th",{cls:"l"},"Resident"),el("th",null,"Full",el("small",null,"met")),el("th",null,"Minimum",el("small",null,"met")),
+        ...MANDATORY.map((m,i)=>el("th",{cls:i?"":"sep"},ab(m),el("small",null,SCFHS_TOTAL[m]+" wk"))),
+        el("th",{cls:"sep"},"Under",el("small",null,"minimum")))),
+      el("tbody",null,...body)),
+    el("div",{cls:"sp-foot"},
+      el("div",null,
+        el("div",{cls:"sp-key"},
+          el("span",null,el("i",{cls:"sp-full"}),"Full requirement met"),
+          el("span",null,el("i",{cls:"sp-min"}),"At or above the minimum ("+min+"%)"),
+          el("span",null,el("i",{cls:"sp-under"}),"Under the minimum")),
+        el("div",null,"Each cell is the weeks completed in that rotation; the figure under each heading is the SCFHS requirement. "+
+          "Full: the SCFHS weeks for all four years. Minimum: "+min+"% of those weeks, rotation by rotation.")),
+      el("div",null,"Weeks are capped at the requirement in each rotation, so extra weeks in one rotation do not offset a shortfall in another. Night Duty and Medical Consult count toward GIM/CTU. Arab Board trainees are not included."))
+  );
+}
+function rotTrackStats(){
+  scStyles();
+  const{list,reach}=scStats();
+  if(!list.length)return el("div",{cls:"card"},"No rota history to compare yet.");
+  const levels=["R1","R2","R3","R4"].map(l=>scLevel(list,l)).filter(Boolean);
+  const total=MANDATORY.reduce((a,m)=>a+(SCFHS_TOTAL[m]||0),0);
+  const juniorTotal=MANDATORY.reduce((a,m)=>a+(SCFHS_JUNIOR[m]||0),0);
+  const sheet=scSheet(list,reach);
+  const exempt=visRes().filter(r=>scfhsExempt(r.id));
+  const anyBelow=list.filter(s=>s.below.length).length;
+  // Programme-wide gap: the rotation whose stage requirement is least covered, all levels together.
+  const prog=MANDATORY.map(m=>{
+    const xs=list.map(s=>s.rots.find(r=>r.m===m)).filter(r=>r.s>0);
+    return{m,share:scMean(xs.map(r=>Math.min(r.w,r.s)/r.s)),below:list.filter(s=>s.rots.find(r=>r.m===m).below).length,n:xs.length};
+  }).filter(x=>x.n).sort((a,b)=>a.share-b.share);
+  const lvl=["R1","R2","R3","R4"].includes(STATE.rotTrackLvl)?STATE.rotTrackLvl:"all";
+  const shown=lvl==="all"?list:list.filter(s=>s.res.level===lvl);
+  const basisLine=scMode()==="all"?
+    ("Counting all published rota, to the end of Block "+reach.last+" of "+ayLabel(CURRENT_ACADEMIC_YEAR)+"."):
+    ("Counting completed blocks only"+(reach.end?(", to the end of Block "+reach.last+" on "+scDate(reach.end)):"")+".");
+  // ── one resident's working, for a hand check
+  const working=s=>el("tr",{cls:"sc-work"},el("td",{colspan:"6"},
+    el("table",{cls:"sc-tbl",st:{marginTop:"0"}},
+      el("thead",null,el("tr",null,
+        el("th",null,"Rotation"),el("th",{cls:"num"},"Weeks on record"),
+        el("th",{cls:"num"},"Stage requirement"),el("th",{cls:"num"},"Counted for stage"),
+        el("th",{cls:"num"},"Full requirement"),el("th",{cls:"num"},"Counted for full"))),
+      el("tbody",null,
+        ...s.rots.map(x=>el("tr",null,
+          el("td",null,x.m,x.below?el("span",{st:{color:"#9d4a2a",fontWeight:"600"}}," · under minimum"):null),
+          el("td",{cls:"num"},x.w),
+          el("td",{cls:"num"},x.s?x.s:"—"),el("td",{cls:"num"},x.s?Math.min(x.w,x.s):"—"),
+          el("td",{cls:"num"},x.t),el("td",{cls:"num"},Math.min(x.w,x.t)))),
+        el("tr",null,
+          el("td",{st:{fontWeight:"700"}},"Total"),el("td",{cls:"num"},""),
+          el("td",{cls:"num",st:{fontWeight:"700"}},s.sNeed),
+          el("td",{cls:"num",st:{fontWeight:"700"}},s.sGot+" = "+scPc(s.stagePct)),
+          el("td",{cls:"num",st:{fontWeight:"700"}},s.need),
+          el("td",{cls:"num",st:{fontWeight:"700"}},s.got+" = "+scPc(s.pct)))
+      ))));
+  const resRow=s=>{
+    const tone=SC_TONE[scTone(s)],open=STATE.scOpen===s.res.id;
+    const name=el("td",null,
+      el("div",{st:{fontWeight:"600"}},s.res.name),
+      s.yearsShort?el("div",{cls:"sc-note",st:{whiteSpace:"normal"}},s.yearsShort+" year"+(s.yearsShort===1?"":"s")+" of training not on record"):null);
+    const below=el("td",{st:{fontSize:".78rem",color:s.below.length?"#443C2F":"#26523A",lineHeight:"1.45"}},scBelowText(s));
+    const cells=[
+      el("td",null,
+        el("div",{cls:"sc-two"},el("b",{st:{color:tone.ink}},scPc(s.stagePct)),
+          el("div",{st:{flex:"1"}},scMeter(s.stagePct,tone.fill,s.expected))),
+        el("div",{cls:"sc-note",st:{marginLeft:"54px"}},tone.word+" · even pace "+scPc(s.expected))),
+      el("td",{cls:"num"},scPc(s.pct)),
+      el("td",{cls:"num"},scPc(s.floorPct))
+    ];
+    const tr=el("tr",{cls:"rowlink",title:"Show the working",onClick:()=>set({scOpen:open?null:s.res.id})},
+      name,el("td",null,s.res.level),...cells,below);
+    return open?[tr,working(s)]:[tr];
+  };
+  const heatCell=r=>{
+    if(r.none)return el("td",{cls:"na"},"not required");
+    const k=r.share>=1?"ok":(r.share>=SCFHS_FLOOR?"near":"low");
+    const bg={ok:"rgba(127,184,156,.3)",near:"rgba(224,192,112,.34)",low:"rgba(201,106,74,.17)"}[k];
+    return el("td",{cls:"c",st:{background:bg,color:SC_TONE[k].ink}},
+      scPc(r.share),
+      el("small",null,scWk(r.avgW)+" of "+r.s+" wk"));
+  };
+  return el("div",{cls:"sc"},
+    el("div",{cls:"sc-eyebrow"},"SCFHS curriculum"),
+    el("div",{cls:"sc-title"},"How much of the curriculum each resident has met"),
+    el("div",{cls:"sc-lede"},
+      "Weeks on mandatory rotations, capped at the SCFHS requirement in each rotation and divided by the "+total+
+      " weeks required in all. A surplus in one rotation does not cover a shortfall in another. "+basisLine),
+    el("div",{cls:"sc-tools"},
+      el("div",{cls:"sc-seg"},
+        el("button",{cls:scMode()==="all"?"on":"",onClick:()=>set({scMode:"all"})},"All published rota"),
+        el("button",{cls:scMode()==="done"?"on":"",onClick:()=>set({scMode:"done"})},"Completed blocks only")),
+      el("div",{st:{display:"flex",gap:"8px",flexWrap:"wrap"}},
+        el("button",{cls:"sc-btn solid",onClick:()=>scCopy(sheet)},"Copy table for minutes"),
+        el("button",{cls:"sc-btn",onClick:()=>scExcel(sheet)},"Excel"),
+        el("button",{cls:"sc-btn",onClick:scPrint},"Print"))
+    ),
+    el("div",{cls:"sc-figs"},
+      el("div",{cls:"sc-fig"},el("b",null,scPc(scMean(list.map(s=>s.pct)))),
+        el("span",null,"Average of the full requirement ("+total+" weeks), "+list.length+" residents")),
+      el("div",{cls:"sc-fig"},el("b",null,scPc(scMean(list.map(s=>s.floorPct)))),
+        el("span",null,"Average of the minimum requirement ("+Math.round(total*SCFHS_FLOOR)+" weeks, half of the full)")),
+      el("div",{cls:"sc-fig"},el("b",null,anyBelow,el("small",null,"of "+list.length)),
+        el("span",null,"Residents with at least one rotation under the minimum requirement")),
+      el("div",{cls:"sc-fig"},el("b",{st:{fontSize:"1.15rem",lineHeight:"1.3"}},prog[0].m),
+        el("span",null,"Largest gap: "+scPc(prog[0].share)+" of the stage requirement covered, "+prog[0].below+" of "+list.length+" residents under the minimum"))
+    ),
+    el("div",{cls:"sc-h"},"By training level"),
+    el("div",{cls:"sc-hsub"},
+      "R1 and R2 are measured against the junior requirement ("+juniorTotal+" weeks), R3 and R4 against the full requirement ("+total+
+      " weeks). The bar runs from the lowest resident to the highest; the dot is the average"+
+      ", and the red line is where an even pace would be today."),
+    ...levels.map(L=>el("div",{cls:"sc-lv"},
+      el("div",{cls:"who"},el("b",null,L.lv),el("span",null,L.n+" resident"+(L.n===1?"":"s"))),
+      el("div",null,
+        el("div",{cls:"big"},scPc(L.stage.avg)),
+        el("div",{cls:"sc-cap"},"of the "+(L.junior?"junior":"full")+" requirement"+(L.junior?(" · "+scPc(L.full.avg)+" of the full"):""))),
+      el("div",null,
+        el("div",{cls:"sc-range"},
+          el("i",{st:{left:(L.stage.min*100)+"%",width:Math.max(1,(L.stage.max-L.stage.min)*100)+"%"}}),
+          el("s",{st:{left:(L.expected*100)+"%"}}),
+          el("u",{st:{left:(L.stage.avg*100)+"%"}})),
+        el("div",{cls:"sc-ends"},el("span",null,"Lowest "+scPc(L.stage.min)),
+          el("span",{st:{color:"#a94e2c",fontWeight:"600"}},"Even pace "+scPc(L.expected)),
+          el("span",null,"Highest "+scPc(L.stage.max)))),
+      el("div",null,
+        el("div",{cls:"sc-cap",st:{marginTop:"0",marginBottom:"4px",fontWeight:"700",letterSpacing:".06em",textTransform:"uppercase",fontSize:".62rem"}},"Furthest behind"),
+        ...L.behind.slice(0,3).map(r=>el("div",{cls:"sc-gap"},
+          el("span",null,r.m),el("span",null,scWk(r.avgW)+" of "+r.s+" wk · "+scPc(r.share)))))
+    )),
+    el("div",{cls:"sc-h"},"Where the gaps are"),
+    el("div",{cls:"sc-hsub"},
+      "Each cell is the average share of that level's requirement covered, with the average weeks done. Green meets it in full, amber is at or above "+
+      Math.round(SCFHS_FLOOR*100)+"%, terracotta is below that. The last column counts residents under the minimum requirement for the whole programme."),
+    el("div",{cls:"sc-scroll"},el("table",{cls:"sc-tbl sc-heat"},
+      el("thead",null,el("tr",null,el("th",null,"Rotation"),
+        ...levels.map(L=>el("th",{st:{textAlign:"center"}},L.lv+" · "+(L.junior?"junior":"full"))),
+        el("th",{cls:"num"},"Under minimum"))),
+      el("tbody",null,...MANDATORY.map(m=>{
+        const p=prog.find(x=>x.m===m);
+        return el("tr",null,
+          el("td",{st:{fontWeight:"600"}},m),
+          ...levels.map(L=>heatCell(L.rots.find(r=>r.m===m))),
+          el("td",{cls:"num",st:{color:"#443C2F"}},p?(p.below+" of "+list.length):"—"));
+      })))),
+    el("div",{cls:"sc-h"},"By resident"),
+    el("div",{cls:"sc-hsub"},"Lowest first within each level. Select a row to see the working, rotation by rotation."),
+    el("div",{cls:"sc-tools",st:{marginTop:"14px"}},
+      el("div",{cls:"sc-seg"},
+        ...["all"].concat(levels.map(L=>L.lv)).map(l=>el("button",{cls:l===lvl?"on":"",onClick:()=>set({rotTrackLvl:l})},l==="all"?"All levels":l)))),
+    el("div",{cls:"sc-scroll"},el("table",{cls:"sc-tbl"},
+      el("thead",null,el("tr",null,
+        el("th",{st:{width:"22%"}},"Resident"),el("th",null,"Level"),
+        el("th",{st:{width:"26%"}},"Stage target"),
+        el("th",{cls:"num"},"Full requirement"),
+        el("th",{cls:"num"},"Minimum requirement"),
+        el("th",{st:{width:"26%"}},"Under the minimum"))),
+      el("tbody",null,...shown.map(resRow)))),
+    el("div",{cls:"sc-h",st:{fontSize:"1.05rem"}},"Not counted here"),
+    STATE.scExemptEdit?
+      el("div",null,
+        el("div",{cls:"sc-hsub"},"Tick the residents who are not SCFHS trainees. They are left out of this page and of Cumulative vs SCFHS."),
+        el("div",{cls:"sc-chips"},...visRes().map(r=>el("label",null,
+          el("input",Object.assign({type:"checkbox",onChange:e=>{
+            const cur=STATE.scExemptEdit.filter(x=>x!==r.id);if(e.target.checked)cur.push(r.id);STATE.scExemptEdit=cur;}},
+            STATE.scExemptEdit.includes(r.id)?{checked:""}:{})),
+          r.name+" ("+r.level+")"))),
+        el("div",{st:{display:"flex",gap:"8px",marginTop:"16px"}},
+          el("button",{cls:"sc-btn solid",onClick:()=>scSaveExempt(STATE.scExemptEdit.slice())},"Save"),
+          el("button",{cls:"sc-btn",onClick:()=>set({scExemptEdit:null})},"Cancel"))):
+      el("div",{st:{display:"flex",gap:"14px",alignItems:"center",flexWrap:"wrap",marginTop:"6px"}},
+        el("div",{cls:"sc-hsub",st:{marginTop:"0",flex:"1",minWidth:"260px"}},
+          exempt.length?("Not SCFHS trainees (Arab Board), left out of every SCFHS figure: "+exempt.map(r=>r.name).join(", ")+"."):
+            "No resident is marked as a non-SCFHS trainee, so everyone is counted."),
+        STATE.user.role==="pd"?el("button",{cls:"sc-btn",onClick:()=>set({scExemptEdit:SCFHS_EXEMPT.slice()})},"Change"):null),
+    el("div",{cls:"sc-h",st:{fontSize:"1.05rem"}},"Names for the minutes"),
+    STATE.scNamesEdit?
+      el("div",null,
+        el("div",{cls:"sc-hsub"},"The name as it stands in Mumaris. The copied, exported and printed table uses it; the rest of the portal is unchanged."),
+        el("div",{cls:"sc-names"},...list.map(s=>el("label",null,
+          el("span",null,s.res.name+" ("+s.res.level+")"),
+          el("input",{type:"text",value:STATE.scNamesEdit[s.res.id]||"",placeholder:"Name in Mumaris",
+            onInput:e=>{STATE.scNamesEdit[s.res.id]=e.target.value;}})))),
+        el("div",{st:{display:"flex",gap:"8px",marginTop:"16px"}},
+          el("button",{cls:"sc-btn solid",onClick:()=>{const out={};Object.keys(STATE.scNamesEdit).forEach(k=>{const v=String(STATE.scNamesEdit[k]||"").trim();if(v)out[k]=v;});scSaveNames(out);}},"Save"),
+          el("button",{cls:"sc-btn",onClick:()=>set({scNamesEdit:null})},"Cancel"))):
+      el("div",{st:{display:"flex",gap:"14px",alignItems:"center",flexWrap:"wrap",marginTop:"6px"}},
+        el("div",{cls:"sc-hsub",st:{marginTop:"0",flex:"1",minWidth:"260px"}},
+          (()=>{const miss=list.filter(s=>!(SCFHS_NAMES[s.res.id]&&String(SCFHS_NAMES[s.res.id]).trim()));
+            return miss.length?(miss.length+" of "+list.length+" residents have no Mumaris name entered, so the table shows their portal name: "+miss.map(s=>s.res.name).join(", ")+"."):
+              "The table for the minutes uses the Mumaris name of every resident.";})()),
+        STATE.user.role==="pd"?el("button",{cls:"sc-btn",onClick:()=>set({scNamesEdit:Object.assign({},SCFHS_NAMES)})},"Edit names"):null),
+    scSheetEl(list,levels,reach)
+  );
+}
 function renderRotTrack(){
   const vr=visRes();
   const rid=STATE.rotTrackRes||(vr[0]&&vr[0].id);
   const res=resById(rid)||vr[0];
   if(!res)return el("div",null,"No residents");
   if(HIST_ROTA_STATE==="idle")loadRotaHistory();
-  const tab=rotTrackTab();
+  const tab=(rotTrackTab()==="stats"&&!scCanSee())?"resident":rotTrackTab();
   const ready=HIST_ROTA_STATE==="ready"&&HIST_ROTA;
   return el("div",{cls:"content"},
     el("div",{cls:"flex-gap",st:{marginBottom:"16px"}},
@@ -6921,7 +7388,8 @@ function renderRotTrack(){
     el("div",{cls:"ov-subtabs"},
       el("div",{cls:"ov-subtab"+(tab==="year"?" active":""),onClick:()=>set({rotTrackTab:"year"})},"By year"),
       el("div",{cls:"ov-subtab"+(tab==="resident"?" active":""),onClick:()=>set({rotTrackTab:"resident"})},"Resident history"),
-      el("div",{cls:"ov-subtab"+(tab==="cum"?" active":""),onClick:()=>set({rotTrackTab:"cum"})},"Cumulative vs SCFHS")
+      el("div",{cls:"ov-subtab"+(tab==="cum"?" active":""),onClick:()=>set({rotTrackTab:"cum"})},"Cumulative vs SCFHS"),
+      scCanSee()?el("div",{cls:"ov-subtab"+(tab==="stats"?" active":""),onClick:()=>set({rotTrackTab:"stats"})},"SCFHS statistics"):null
     ),
     tab==="resident"?el("div",{cls:"card"},
       el("div",{cls:"lbl"},"Select Resident"),
@@ -6930,7 +7398,7 @@ function renderRotTrack(){
       )
     ):null,
     !ready?rotTrackLoading():
-      (tab==="year"?rotTrackByYear():tab==="cum"?rotTrackCumulative():rotTrackResident(res))
+      (tab==="year"?rotTrackByYear():tab==="cum"?rotTrackCumulative():tab==="stats"?rotTrackStats():rotTrackResident(res))
   );
 }
 // ─── SHARED: weekly-banded schedule table (mirrors the committee's distributed sheet) ──
