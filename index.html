@@ -7110,8 +7110,7 @@ function scStyles(){
     "body.sc-printing .content>*{display:none!important}body.sc-printing .content>.sc{display:block!important}body.sc-printing .sc>*{display:none!important}body.sc-printing .sc>.sc-sheet{display:block!important}body.sc-printing .sc-sheet tr{break-inside:avoid}}";
   document.head.appendChild(s);
 }
-// The grid for the minutes: weeks completed per rotation for every resident. One definition,
-// used by Copy, Excel and Print alike.
+// The grid for the minutes: weeks completed per rotation for every resident, as Excel takes it.
 function scSheet(list,reach){
   const min=Math.round(SCFHS_FLOOR*100);
   const head=["Resident","Level","Full met","Minimum met"].concat(MANDATORY.map(m=>(ROT_ABBR[m]||m)+" ("+SCFHS_TOTAL[m]+" wk)"),["Rotations under minimum"]);
@@ -7133,19 +7132,114 @@ function scPrint(){
   window.addEventListener("afterprint",done);
   setTimeout(()=>window.print(),30);
 }
-async function scCopy(sheet){
-  const esc=t=>String(t).replace(/&/g,"&amp;").replace(/</g,"&lt;");
-  const bg=["#CFE5D8","#F3E4B5","#F4D6C8"];
-  const html="<table border=\"1\" cellspacing=\"0\" cellpadding=\"4\" style=\"border-collapse:collapse;font-family:Arial,sans-serif;font-size:9pt\"><tr>"+
-    sheet.head.map(h=>"<th style=\"background:#F1EADC\">"+esc(h)+"</th>").join("")+"</tr>"+
-    sheet.rows.map((r,i)=>"<tr>"+r.map((c,j)=>{const t=sheet.tiers[i][j];
-      return "<td style=\"text-align:"+(j<2?"left":"center")+(t==null?"":";background:"+bg[t])+"\">"+esc(c)+"</td>";}).join("")+"</tr>").join("")+"</table>";
-  const text=[sheet.head].concat(sheet.rows).map(r=>r.join("\t")).join("\n");
+// The committee report as a PDF file: the same grid as Print, drawn from the figures on screen
+// at the moment it is asked for, so every download carries the rota as it stands that day.
+async function scPdfDoc(list,levels,reach){
+  const jsPDF=await brLoadJsPdf();
+  const doc=new jsPDF({orientation:"portrait",unit:"mm",format:"a4",compress:true});
+  const W=210,H=297,M=11,R=W-M,B=H-9,INK=[31,26,18],SOFT=[68,60,47],TERRA=[169,78,44],LINE=[214,208,198];
+  const FILL=[[207,229,216],[243,228,181],[244,214,200]],TXT=[[29,69,48],[90,63,10],[138,61,32]];
+  const min=Math.round(SCFHS_FLOOR*100),ab=m=>ROT_ABBR[m]||m,now=new Date();
+  const basis=(scMode()==="all"?"Published rota":"Completed blocks")+" to the end of Block "+reach.last+", "+ayLabel(CURRENT_ACADEMIC_YEAR);
+  const ink=c=>doc.setTextColor(c[0],c[1],c[2]);
+  const font=(style,size,fam)=>{doc.setFont(fam||"helvetica",style);doc.setFontSize(size);};
+  // jsPDF carries a charSpace over to the text that follows, so every line states its own.
+  const put=(t,x,y,o)=>doc.text(t,x,y,Object.assign({charSpace:0},o||{}));
+  doc.setProperties({title:"SCFHS curriculum coverage",subject:basis,author:"DSFH Internal Medicine Residency Program",creator:"DSFH IM Residency Portal"});
+  // column edges: name, full, minimum, one per rotation, under minimum
+  const cName=40,cPct=11.5,cUnder=12,cRot=(R-M-cName-cPct*2-cUnder)/MANDATORY.length;
+  const xFull=M+cName,xMin=xFull+cPct,xRot=xMin+cPct,xUnder=xRot+cRot*MANDATORY.length;
+  const tableHead=y=>{
+    font("bold",5.2);ink(INK);
+    put("RESIDENT",M,y+3.6,{charSpace:.15});
+    put("FULL",xFull+cPct/2,y+1.6,{align:"center",charSpace:.1});put("MINIMUM",xMin+cPct/2,y+1.6,{align:"center",charSpace:.1});
+    MANDATORY.forEach((m,i)=>put(ab(m).toUpperCase(),xRot+cRot*i+cRot/2,y+1.6,{align:"center"}));
+    put("UNDER",xUnder+cUnder/2,y+1.6,{align:"center",charSpace:.1});
+    font("normal",5);ink(SOFT);
+    put("met",xFull+cPct/2,y+3.9,{align:"center"});put("met",xMin+cPct/2,y+3.9,{align:"center"});
+    MANDATORY.forEach((m,i)=>put(SCFHS_TOTAL[m]+" wk",xRot+cRot*i+cRot/2,y+3.9,{align:"center"}));
+    put("minimum",xUnder+cUnder/2,y+3.9,{align:"center"});
+    doc.setDrawColor(INK[0],INK[1],INK[2]);doc.setLineWidth(.3);doc.line(M,y+5.2,R,y+5.2);
+    return y+5.2;
+  };
+  // ── heading
+  font("bold",6.3);ink(TERRA);
+  put("DSFH INTERNAL MEDICINE RESIDENCY PROGRAM  ·  SAUDI BOARD",M,M+3,{charSpace:.45});
+  font("bold",19,"times");ink(INK);put("SCFHS curriculum coverage",M,M+11);
+  font("bold",8);put("Training Program Committee",R,M+2.6,{align:"right"});
+  font("normal",7.4);ink(SOFT);
+  put(scDate(now)+"  ·  "+list.length+" residents",R,M+6.6,{align:"right"});
+  put(basis,R,M+10.4,{align:"right"});
+  doc.setDrawColor(INK[0],INK[1],INK[2]);doc.setLineWidth(.6);doc.line(M,M+13.6,R,M+13.6);
+  // ── one figure per level
+  let y=M+19.5;const colW=(R-M)/Math.max(1,levels.length);
+  levels.forEach((L,i)=>{
+    const x=M+colW*i+(i?4:0);
+    if(i){doc.setDrawColor(LINE[0],LINE[1],LINE[2]);doc.setLineWidth(.2);doc.line(M+colW*i,y-4,M+colW*i,y+7.5);}
+    font("bold",6.3);ink(TERRA);put(L.lv,x,y,{charSpace:.4});
+    font("bold",13,"times");ink(INK);put(scPc(L.full.avg),x+7,y+.4);
+    font("normal",6.6);ink(SOFT);
+    put("of full  ·  range "+scPc(L.full.min)+" to "+scPc(L.full.max),x,y+4);
+    put("Behind: "+L.behind.slice(0,3).map(r=>ab(r.m)).join(", "),x,y+7.2);
+  });
+  y+=10.5;
+  y=tableHead(y);
+  // ── rows, sized so a programme of this size sits on one page
+  const footH=15,groupH=5.4;
+  const rowH=Math.max(3.5,Math.min(4.9,(B-footH-y-groupH*levels.length)/list.length));
+  const room=need=>{if(y+need>B+.01){doc.addPage();y=tableHead(M);}};
+  levels.forEach(L=>{
+    room(groupH+rowH);
+    font("bold",6);ink(TERRA);
+    put(L.lv+"  ·  "+L.n+" RESIDENT"+(L.n===1?"":"S"),M,y+3.8,{charSpace:.4});
+    font("bold",6.2);ink(SOFT);
+    put("Average: full "+scPc(L.full.avg)+"  ·  minimum "+scPc(L.floor.avg),R,y+3.8,{align:"right"});
+    doc.setDrawColor(INK[0],INK[1],INK[2]);doc.setLineWidth(.25);doc.line(M,y+groupH-.1,R,y+groupH-.1);
+    y+=groupH;
+    list.filter(s=>s.res.level===L.lv).forEach(s=>{
+      room(rowH);
+      const base=y+rowH/2+1.05;
+      font("bold",7.2);ink(INK);
+      let nm=scOfficial(s.res);while(doc.getTextWidth(nm)>cName-2&&nm.length>4)nm=nm.slice(0,-2);
+      put(nm,M,base);
+      put(scPc(s.pct),xFull+cPct/2,base,{align:"center"});put(scPc(s.floorPct),xMin+cPct/2,base,{align:"center"});
+      s.rots.forEach((x,i)=>{
+        const t=x.w>=x.t?0:(x.below?2:1),cx=xRot+cRot*i;
+        doc.setFillColor(FILL[t][0],FILL[t][1],FILL[t][2]);
+        doc.roundedRect(cx+.45,y+.45,cRot-.9,rowH-.9,.7,.7,"F");
+        font(t===2?"bold":"normal",7);ink(TXT[t]);
+        put(String(x.w),cx+cRot/2,base,{align:"center"});
+      });
+      font("bold",7.2);ink(INK);put(String(s.below.length),xUnder+cUnder/2,base,{align:"center"});
+      doc.setDrawColor(LINE[0],LINE[1],LINE[2]);doc.setLineWidth(.12);doc.line(M,y+rowH,xRot-.6,y+rowH);doc.line(xUnder+.6,y+rowH,R,y+rowH);
+      y+=rowH;
+    });
+  });
+  // ── key and notes
+  room(footH);
+  y+=3.6;
+  let kx=M;
+  [["Full requirement met",0],["At or above the minimum ("+min+"%)",1],["Under the minimum",2]].forEach(k=>{
+    doc.setFillColor(FILL[k[1]][0],FILL[k[1]][1],FILL[k[1]][2]);doc.roundedRect(kx,y-2.1,5,2.6,.5,.5,"F");
+    font("normal",6.4);ink(SOFT);put(k[0],kx+6.2,y);kx+=6.2+doc.getTextWidth(k[0])+5;
+  });
+  font("normal",6.2);ink(SOFT);
+  const half=(R-M-8)/2;
+  const left=doc.splitTextToSize("Each cell is the weeks completed in that rotation; the figure under each heading is the SCFHS requirement. Full: the SCFHS weeks for all four years. Minimum: "+min+"% of those weeks, rotation by rotation.",half);
+  const right=doc.splitTextToSize("Weeks are capped at the requirement in each rotation, so extra weeks in one rotation do not offset a shortfall in another. Night Duty and Medical Consult count toward GIM/CTU. Arab Board trainees are not included.",half);
+  put(left,M,y+4.2,{lineHeightFactor:1.35});put(right,M+half+8,y+4.2,{lineHeightFactor:1.35});
+  const pages=doc.getNumberOfPages();
+  for(let p=1;p<=pages;p++){
+    doc.setPage(p);font("normal",5.8);ink(SOFT);
+    put("Generated from the residency portal on "+scDate(now)+" at "+String(now.getHours()).padStart(2,"0")+":"+String(now.getMinutes()).padStart(2,"0")+(pages>1?"  ·  page "+p+" of "+pages:""),R,H-5.5,{align:"right"});
+  }
+  return doc;
+}
+async function scPdf(list,levels,reach){
   try{
-    if(window.ClipboardItem)await navigator.clipboard.write([new ClipboardItem({"text/html":new Blob([html],{type:"text/html"}),"text/plain":new Blob([text],{type:"text/plain"})})]);
-    else await navigator.clipboard.writeText(text);
-    showToast("Table copied. Paste it into the minutes.","success");
-  }catch(e){showToast("Could not copy: "+e.message);}
+    const doc=await scPdfDoc(list,levels,reach);
+    doc.save("SCFHS_curriculum_coverage_"+toLocalYMD(new Date())+".pdf");
+  }catch(e){showToast("Could not make the PDF: "+e.message);}
 }
 function scExcel(sheet){
   const aoa=[[sheet.title],[sheet.basis],[]].concat([sheet.head],sheet.rows,[[]],sheet.notes.map(n=>[n]));
@@ -7287,7 +7381,7 @@ function rotTrackStats(){
         el("button",{cls:scMode()==="all"?"on":"",onClick:()=>set({scMode:"all"})},"All published rota"),
         el("button",{cls:scMode()==="done"?"on":"",onClick:()=>set({scMode:"done"})},"Completed blocks only")),
       el("div",{st:{display:"flex",gap:"8px",flexWrap:"wrap"}},
-        el("button",{cls:"sc-btn solid",onClick:()=>scCopy(sheet)},"Copy table for minutes"),
+        el("button",{cls:"sc-btn solid",onClick:()=>scPdf(list,levels,reach)},"Download PDF"),
         el("button",{cls:"sc-btn",onClick:()=>scExcel(sheet)},"Excel"),
         el("button",{cls:"sc-btn",onClick:scPrint},"Print"))
     ),
