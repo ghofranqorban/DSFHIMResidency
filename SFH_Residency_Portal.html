@@ -3168,7 +3168,7 @@ let ACTIVITY_LOG_DATA=[];
 let STATE={
   user:null,mod:null,
   loading:false,showNotifPanel:false,
-  searchQ:"",showBroadcast:false,
+  searchQ:"",showBroadcast:false,ataOpen:false,ataBlock:null,ataBusy:null,ataErr:null,
   rotaTab:"block",rotaPeriod:CURRENT_PERIOD,rotFilter:"all",rotaEdit:false,rotaTimeRes:1,
   adminTab:"residents",adminProfile:null,adminResTab:"info",adminResFilter:"all",
   adminEditResId:null,adminShowAddRes:false,
@@ -6160,6 +6160,7 @@ function renderModGrid(){
         el("p",{cls:"home-subtitle"},"Block "+CURRENT_PERIOD+" · "+periodLabel),
         el("div",{st:{display:"flex",flexWrap:"wrap",gap:"10px",marginTop:"16px"}},
           (isPD()||STATE.user?.role==="chief")?el("button",{cls:"sbtn primary",st:{fontSize:".82rem"},onClick:()=>set({showBroadcast:true})},"Broadcast"):null,
+          ataCanExport()?el("button",{cls:"sbtn ghost",st:{fontSize:".82rem"},title:"Fill the Academic and Training Affairs attendance template",onClick:()=>set({ataOpen:true,ataBlock:null,ataErr:null})},"Export Monthly Report for ATA"):null,
           el("button",{cls:"sbtn ghost",st:{fontSize:".82rem"},onClick:()=>{_calPrefsDraft=Object.assign({},STATE.calPrefs||{rota:true,oncall:true,mm_mine:true,mm_all:false,teach_mine:false,teach_all:false,deadlines:true});set({showCalModal:true});}},"\uD83D\uDCC5 My Calendar")
         )
       ),
@@ -8699,6 +8700,372 @@ function renderPromoModal(){
 }
 
 // ─── ATTENDANCE EXPORT ───────────────────────────────────────────────────────
+// ─── EXPORT FOR ATA: the hospital's "Program Attendance Form" filled from the portal ──────────
+// Academic and Training Affairs sends every programme one Excel template to return each month.
+// The export opens that very file (assets/program_attendance_form.xlsx) and writes values into
+// its existing cells, so its formulas, drop-down lists, colours and frozen panes are the
+// template's own. Nothing is rebuilt and nothing is emailed: the PD downloads and sends it.
+// Rules agreed with the PD on 5 Dec 2026:
+//  - one template column per rota block (not per calendar month), weeks counted from the
+//    block's own first day; the heading carries the block number and its dates
+//  - official (Mumaris) names, ID column left empty, Arab Board trainees left out
+//  - Late is written P; outside rotation / leave is written EL
+//  - morning report Sunday-Thursday = Day 1-5; academic day Tuesday = Day 1, Wednesday = Day 2
+//  - an exam day with no attendance marked is read from the quiz marks (see ataExamCodes)
+//  - Journal Club, Grand Rounds and M&M are the morning meetings whose topic names them
+//  - the template holds 12 blocks: the 13th goes out as a second file of its own
+//  - a block longer than four weeks gets extra week columns, added for that block only
+const ATA_TEMPLATE_URL="assets/program_attendance_form.xlsx";
+const ATA_PROGRAM="Internal Medicine Residency Program";
+const ATA_MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const ATA_CODE={P:"P",L:"P",A:"A",E:"E",O:"EL"};
+const ATA_FIRST_ROW=6,ATA_MAX_ROWS=50,ATA_COLUMNS=12,ATA_WEEKS=4;
+// col0 = first attendance column (1-based), per = columns one block takes on that sheet.
+const ATA_SHEETS={
+  ad:{n:1,col0:7,per:8,title:"Academic Day Attendance"},
+  mr:{n:2,col0:5,per:20,title:"Morning Report Attendance"},
+  jc:{n:3,col0:6,per:4,title:"Journal Club (or Equivalent) Attendance",name:"Journal Club"},
+  gr:{n:4,col0:6,per:4,title:"Grand Rounds Attendance",name:"Grand Rounds"},
+  mm:{n:5,col0:6,per:1,title:"Morbidity & Mortality (M&M) Meeting Attendance",name:"M&M"}
+};
+function ataColNum(s){let n=0;for(let i=0;i<s.length;i++)n=n*26+s.charCodeAt(i)-64;return n;}
+function ataColName(n){let s="";while(n>0){const m=(n-1)%26;s=String.fromCharCode(65+m)+s;n=(n-m-1)/26;}return s;}
+function ataKind(topic){
+  const t=String(topic||"");
+  if(/journal\s*club/i.test(t))return"jc";
+  if(/grand\s*round/i.test(t))return"gr";
+  if(/\bm\s*(&|and)\s*m\b|morbidity|mortality/i.test(t))return"mm";
+  return null;
+}
+function ataIsExamTopic(topic){return /\b(exam|quiz|test)\b/i.test(String(topic||""));}
+function ataDay(iso){const d=ayParseISO(iso);return d.getDate()+" "+ATA_MON[d.getMonth()];}
+function ataDayLong(iso){const d=ayParseISO(iso);return["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][d.getDay()]+" "+d.getDate()+" "+ATA_MON[d.getMonth()]+" "+d.getFullYear();}
+function ataBlocks(ay){
+  return ayBlockRanges(ay).map((r,i)=>({blk:i+1,s:r.start,start:ayISO(r.start),end:ayISO(r.end),
+    weeks:Math.round((new Date(r.end.getFullYear(),r.end.getMonth(),r.end.getDate()+1)-r.start)/604800000)}));
+}
+function ataBlockHeading(b){return"Block "+b.blk+"\n"+ataDay(b.start)+" \u2013 "+ataDay(b.end)+" "+b.end.slice(0,4);}
+// The roster the form lists: the live residents, Saudi Board only, seniors first.
+function ataRoster(){
+  const rank=l=>{const n=parseInt(String(l||"").replace(/\D/g,""),10);return Number.isFinite(n)?n:0;};
+  return RESIDENTS.filter(r=>!scfhsExempt(r.id)).slice().sort((a,b)=>rank(b.level)-rank(a.level)||officialName(a).localeCompare(officialName(b)));
+}
+// Marks per session: {sessionId:{residentId:status}}.
+function ataMarks(raw){const m={};raw.forEach(a=>{if(!a.status)return;(m[a.session_id]=m[a.session_id]||{})[a.resident_id]=a.status;});return m;}
+// An exam day with no attendance marked. A resident with a quiz mark was present. One with no
+// mark was absent, unless the marked morning meetings just before and just after both have
+// them outside rotation, in which case they stay outside. Returns null where the day has no
+// quiz marks to read.
+function ataExamCodes(s,roster,marks,marked){
+  const quiz=QUIZZES.find(q=>q.date===s.session_date&&Object.keys(q.sc||{}).length);
+  if(!quiz)return null;
+  let prev=null,next=null;
+  marked.forEach(x=>{if(x.session_date<s.session_date)prev=x;else if(x.session_date>s.session_date&&!next)next=x;});
+  const out={};
+  roster.forEach(r=>{
+    if(quiz.sc[r.id]!==undefined&&quiz.sc[r.id]!==null){out[r.id]="P";return;}
+    const away=(prev||next)&&(!prev||marks[prev.id][r.id]==="O")&&(!next||marks[next.id][r.id]==="O");
+    out[r.id]=away?"O":"A";
+  });
+  return out;
+}
+// Everything the export and its check list need, for Blocks 1..upto of one academic year.
+// o = {ay, upto, part, today (ISO)}. part 0 is the main file (the first 12 blocks); part 1 is the
+// second file, for the blocks the template has no column left for.
+function ataBuild(o){
+  const ay=o.ay,today=o.today||ayISO(new Date()),part=o.part||0;
+  const blocks=ataBlocks(ay),upto=Math.max(1,Math.min(o.upto||1,blocks.length));
+  const shown=blocks.slice(part*ATA_COLUMNS,(part+1)*ATA_COLUMNS);
+  const slot={};shown.forEach((b,i)=>{slot[b.blk]=i;});
+  // Weeks past the fourth, per shown block: each gets its own extra columns on that block.
+  const extra=shown.map(b=>Math.max(0,b.weeks-ATA_WEEKS));
+  const perWeek=key=>key==="mm"?0:ATA_SHEETS[key].per/ATA_WEEKS;
+  const startCol=(key,i)=>{let c=ATA_SHEETS[key].col0;for(let j=0;j<i;j++)c+=ATA_SHEETS[key].per+(extra[j]||0)*perWeek(key);return c;};
+  const roster=ataRoster();
+  const mmMarks=ataMarks(MM_ATT_RAW),teMarks=ataMarks(TEACH_ATT_RAW);
+  const has=(m,id)=>!!(m[id]&&Object.keys(m[id]).length);
+  const markedMM=MM_SESSIONS.filter(s=>has(mmMarks,s.id)).slice().sort((a,b)=>a.session_date.localeCompare(b.session_date)||a.id-b.id);
+  const iss={mm:[],exam:[],ad:[],special:[],noName:roster.filter(r=>!scHasOfficial(r)),noCol:[],partial:[],derived:[],upcoming:0,tooMany:Math.max(0,roster.length-ATA_MAX_ROWS)};
+  const grid={ad:{},mr:{},jc:{},gr:{},mm:{}};
+  const blockOf=iso=>blocks.find(b=>iso>=b.start&&iso<=b.end)||null;
+  const item=(s,what,why)=>({id:s.id,date:s.session_date,topic:s.topic||"",blk:(blockOf(s.session_date)||{}).blk||s.block_number,what,why:why||""});
+  // Column a session falls in on one sheet, or the reason it has none.
+  function place(key,s,b,what){
+    const d=ayParseISO(s.session_date),week=Math.floor(Math.round((d-b.s)/86400000)/7)+1,dow=d.getDay();
+    const i=slot[b.blk];
+    let off;
+    if(key==="mr"){if(dow>4){iss.noCol.push(item(s,what,"held on a "+(dow===5?"Friday":"Saturday")));return null;}off=(week-1)*5+dow;}
+    else if(key==="ad"){if(dow!==2&&dow!==3){iss.noCol.push(item(s,what,"not on a Tuesday or Wednesday"));return null;}off=(week-1)*2+(dow-2);}
+    else if(key==="mm")off=0;
+    else off=week-1;
+    const col=startCol(key,i)+off;
+    if(grid[key][col]){
+      const first=grid[key][col];
+      iss.noCol.push(item(s,what,(key==="mm"?"a second one in Block "+b.blk:key==="mr"||key==="ad"?"a second session on the same day":"a second one in the same week")+" (the column holds "+ataDay(first.s.session_date)+")"));
+      return null;
+    }
+    return col;
+  }
+  function take(list,marks,isMM){
+    list.filter(s=>s.academic_year===ay).slice().sort((a,b)=>a.session_date.localeCompare(b.session_date)||a.id-b.id).forEach(s=>{
+      const b=blockOf(s.session_date);
+      if(!b){iss.noCol.push(item(s,isMM?"Morning meeting":"Academic day","dated outside the academic year"));return;}
+      if(b.blk>upto||slot[b.blk]===undefined)return;
+      if(s.session_date>today){iss.upcoming++;return;}
+      const kind=isMM?ataKind(s.topic):null;
+      let codes=has(marks,s.id)?marks[s.id]:null,derived=false;
+      if(!codes&&isMM){
+        codes=ataExamCodes(s,roster,mmMarks,markedMM);
+        if(codes){derived=true;iss.derived.push(item(s,"Morning meeting"));}
+        else if(ataIsExamTopic(s.topic)||QUIZZES.some(q=>q.date===s.session_date))iss.exam.push(item(s,"Exam day"));
+        else if(kind)iss.special.push(item(s,ATA_SHEETS[kind].name));
+        else iss.mm.push(item(s,"Morning meeting"));
+      }else if(!codes)iss.ad.push(item(s,"Academic day"));
+      else{
+        const blank=roster.filter(r=>!codes[r.id]).length;
+        if(blank)iss.partial.push(Object.assign(item(s,isMM?"Morning meeting":"Academic day"),{blank}));
+      }
+      const col=place(isMM?"mr":"ad",s,b,isMM?"Morning meeting":"Academic day");
+      if(col!==null)grid[isMM?"mr":"ad"][col]={s,codes:codes||{},derived};
+      if(kind){const c2=place(kind,s,b,ATA_SHEETS[kind].name);if(c2!==null)grid[kind][c2]={s,codes:codes||{},derived};}
+    });
+  }
+  take(MM_SESSIONS,mmMarks,true);
+  take(TEACH_SESSIONS,teMarks,false);
+  // Cell values per sheet, keyed by cell reference.
+  const cells={};
+  const scope=part?"by rota block; Block"+(shown.length>1?"s "+shown[0].blk+"\u2013"+shown[shown.length-1].blk:" "+shown[0].blk)+", continued from the main file":"by rota block";
+  Object.keys(ATA_SHEETS).forEach(key=>{
+    const L=ATA_SHEETS[key],v={};
+    v.A1=L.title+" \u2014 Academic Year "+ay+"-"+String((ay+1)%100).padStart(2,"0")+" ("+scope+")";
+    shown.forEach((b,i)=>{
+      v[ataColName(startCol(key,i))+"3"]=ataBlockHeading(b);
+      for(let w=1;w<=extra[i]&&perWeek(key);w++)v[ataColName(startCol(key,i)+L.per+(w-1)*perWeek(key))+"4"]="Week "+(ATA_WEEKS+w);
+    });
+    // A second file uses only its first columns: clear the month names left on the others.
+    for(let i=shown.length;part&&i<ATA_COLUMNS;i++)v[ataColName(startCol(key,i))+"3"]="";
+    if(key==="ad"){v.C2=ATA_PROGRAM;v.E5="Tuesday";v.F5="Wednesday";}else v.C2=ATA_PROGRAM;
+    roster.slice(0,ATA_MAX_ROWS).forEach((r,i)=>{
+      const row=ATA_FIRST_ROW+i;
+      v["B"+row]=r.level||"";v["C"+row]=officialName(r);
+      Object.keys(grid[key]).forEach(col=>{const st=grid[key][col].codes[r.id],code=ATA_CODE[st];if(code)v[ataColName(Number(col))+row]=code;});
+    });
+    cells[key]=v;
+  });
+  // Columns to add to the template before filling it: [{key, at, n}], rightmost first so that
+  // each position is still the template's own when it is used.
+  const inserts=[];
+  Object.keys(ATA_SHEETS).forEach(key=>{
+    if(!perWeek(key))return;
+    for(let i=shown.length-1;i>=0;i--)if(extra[i]){
+      let at=ATA_SHEETS[key].col0+(i+1)*ATA_SHEETS[key].per;
+      inserts.push({key,at,n:perWeek(key),times:extra[i]});
+    }
+  });
+  return{ay,upto,part,blocks,shown,roster,grid,cells,inserts,issues:iss,today,
+    longBlocks:shown.filter((b,i)=>extra[i]&&b.blk<=upto)};
+}
+// The files one export produces, and one check list across them.
+function ataPlan(ay,upto,today){
+  const n=Math.ceil(Math.min(upto,ataBlocks(ay).length)/ATA_COLUMNS);
+  const parts=[];for(let p=0;p<n;p++)parts.push(ataBuild({ay,upto,part:p,today}));
+  const iss=parts[0].issues;
+  parts.slice(1).forEach(b=>{["mm","exam","ad","special","noCol","partial","derived"].forEach(k=>{iss[k]=iss[k].concat(b.issues[k]);});iss.upcoming+=b.issues.upcoming;});
+  return{parts,issues:iss,roster:parts[0].roster};
+}
+// Add `n` columns at column `at` of a sheet by repeating the `n` columns before it (a week's
+// columns, so the new week looks like the one beside it). Every cell, merge, width, drop-down
+// and colour rule to the right moves over; the block heading above stretches to cover them.
+function ataInsertCols(xml,at,n){
+  const sh=c=>c>=at?c+n:c;
+  const split=r=>{const m=r.match(/^([A-Z]+)([0-9]+)$/);return[ataColNum(m[1]),Number(m[2])];};
+  const area=(r,grow)=>{ // grow: a range ending just before the new columns takes them in
+    const p=r.split(":"),a=split(p[0]),b=split(p[1]||p[0]);
+    const c1=sh(a[0]),c2=(grow&&b[0]===at-1&&p[1])?b[0]+n:sh(b[0]);
+    return ataColName(c1)+a[1]+(p[1]?":"+ataColName(c2)+b[1]:"");
+  };
+  const reCell=/<c r="([A-Z]+)([0-9]+)"[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g;
+  xml=xml.replace(/<row ([^>]*?[^\/])>([\s\S]*?)<\/row>/g,(m,attrs,body)=>{
+    const out=[],clones=[];let flushed=false;
+    body.replace(reCell,(cx,cn,row)=>{
+      const col=ataColNum(cn),move=k=>cx.replace(/^<c r="[A-Z]+[0-9]+"/,'<c r="'+ataColName(col+k)+row+'"');
+      if(col>=at-n&&col<at)clones.push(move(n));
+      if(col>=at&&!flushed){out.push(...clones);flushed=true;}
+      out.push(col>=at?move(n):cx);
+      return cx;
+    });
+    if(!flushed)out.push(...clones);
+    return"<row "+attrs.replace(/ spans="[^"]*"/,"")+">"+out.join("")+"</row>";
+  });
+  xml=xml.replace(/<dimension ref="([^"]+)"\/>/,(m,r)=>'<dimension ref="'+area(r,true)+'"/>');
+  xml=xml.replace(/<col ([^>]*)\/>/g,(m,a)=>{
+    let lo=Number((a.match(/min="([0-9]+)"/)||[])[1]),hi=Number((a.match(/max="([0-9]+)"/)||[])[1]);
+    if(lo>=at){lo+=n;hi+=n;}else if(hi>=at-1)hi+=n;
+    return"<col "+a.replace(/min="[0-9]+"/,'min="'+lo+'"').replace(/max="[0-9]+"/,'max="'+hi+'"')+"/>";
+  });
+  xml=xml.replace(/<mergeCells[^>]*>([\s\S]*?)<\/mergeCells>/,(m,body)=>{
+    const refs=[];
+    body.replace(/<mergeCell ref="([^"]+)"\/>/g,(x,r)=>{
+      const p=r.split(":"),a=split(p[0]),b=split(p[1]);
+      const heading=a[1]===3&&b[1]===3;              // the block heading stretches
+      refs.push(area(r,heading));
+      if(!heading&&a[0]>=at-n&&b[0]===at-1)refs.push(ataColName(a[0]+n)+a[1]+":"+ataColName(b[0]+n)+b[1]); // the week label repeats
+      return x;
+    });
+    return'<mergeCells count="'+refs.length+'">'+refs.map(r=>'<mergeCell ref="'+r+'"/>').join("")+"</mergeCells>";
+  });
+  xml=xml.replace(/(<(?:conditionalFormatting|dataValidation) [^>]*?sqref=")([^"]+)(")/g,(m,a,refs,z)=>a+refs.split(" ").map(r=>area(r,true)).join(" ")+z);
+  return xml;
+}
+function ataXmlEsc(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
+// Write values into cells that already exist in a sheet's XML, keeping each cell's style. A cell
+// holding a formula (the name and level copies on sheets 2-5) keeps the formula and only gets
+// its stored result, so the file also reads correctly where formulas are not recalculated.
+function ataPatchSheet(xml,vals){
+  const done={};
+  const out=xml.replace(/<c r="([A-Z]+[0-9]+)"([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g,(m,ref,attrs,inner)=>{
+    if(!Object.prototype.hasOwnProperty.call(vals,ref))return m;
+    done[ref]=true;
+    const v=ataXmlEsc(vals[ref]),s=(attrs.match(/ s="[0-9]+"/)||[""])[0];
+    const f=inner&&inner.match(/<f[^>]*>[\s\S]*?<\/f>|<f[^>]*\/>/);
+    if(f)return'<c r="'+ref+'"'+s+' t="str">'+f[0]+"<v>"+v+"</v></c>";
+    return'<c r="'+ref+'"'+s+' t="inlineStr"><is><t xml:space="preserve">'+v+"</t></is></c>";
+  });
+  const missing=Object.keys(vals).filter(k=>!done[k]);
+  if(missing.length)throw new Error("The template has no cell "+missing.slice(0,5).join(", ")+". It may have been changed.");
+  // Two-line block headings need a little more height than the one-line month names.
+  return out.replace(/(<row r="3"[^>]*? ht=")[0-9.]+(")/,(m,a,b)=>a+"32"+b);
+}
+// The filled workbook as bytes. `tpl` is the template file's bytes.
+function ataFill(tpl,build){
+  const cfb=XLSX.CFB.read(tpl,{type:"array"});
+  const dec=new TextDecoder("utf-8"),enc=new TextEncoder();
+  const get=p=>{const f=XLSX.CFB.find(cfb,p);if(!f)throw new Error("The template is missing "+p+".");return dec.decode(f.content instanceof Uint8Array?f.content:new Uint8Array(f.content));};
+  const put=(p,str)=>{XLSX.CFB.utils.cfb_add(cfb,p,enc.encode(str));};
+  Object.keys(ATA_SHEETS).forEach(key=>{
+    const p="/xl/worksheets/sheet"+ATA_SHEETS[key].n+".xml";
+    let xml=get(p);
+    build.inserts.filter(x=>x.key===key).forEach(x=>{for(let t=0;t<x.times;t++)xml=ataInsertCols(xml,x.at,x.n);});
+    put(p,ataPatchSheet(xml,build.cells[key]));
+  });
+  // Block headings run over two lines: let that one header style wrap.
+  let st=get("/xl/styles.xml");
+  const head=(get("/xl/worksheets/sheet1.xml").match(/<c r="G3" s="([0-9]+)"/)||[])[1];
+  if(head!==undefined){
+    const a=st.indexOf("<cellXfs"),z=st.indexOf("</cellXfs>");
+    let i=-1;
+    const body=st.slice(a,z).replace(/<xf [^>]*?(?:\/>|>[\s\S]*?<\/xf>)/g,x=>{
+      i++;if(i!==Number(head)||/wrapText=/.test(x))return x;
+      if(/<alignment /.test(x))return x.replace("<alignment ",'<alignment wrapText="1" ');
+      return x.replace(/\/>$/,' applyAlignment="1"><alignment wrapText="1"/></xf>');
+    });
+    st=st.slice(0,a)+body+st.slice(z);put("/xl/styles.xml",st);
+  }
+  // Have Excel work the copy-down formulas out again when the file opens.
+  let wb=get("/xl/workbook.xml");
+  if(!/fullCalcOnLoad/.test(wb)){wb=/<calcPr[^>]*\/>/.test(wb)?wb.replace(/<calcPr([^>]*)\/>/,'<calcPr$1 fullCalcOnLoad="1"/>'):wb.replace("</workbook>",'<calcPr fullCalcOnLoad="1"/></workbook>');put("/xl/workbook.xml",wb);}
+  return XLSX.CFB.write(cfb,{fileType:"zip",type:"array",compression:true});
+}
+function ataFileName(build){
+  const s=build.shown,last=Math.min(build.upto,s[s.length-1].blk);
+  return"Program Attendance Form AY "+build.ay+"-"+String((build.ay+1)%100).padStart(2,"0")+" ("+(build.part?"Block "+s[0].blk+(last>s[0].blk?" to "+last:""):"to Block "+last)+").xlsx";
+}
+// The export window: pick the block, read the check list, download. PD only.
+function ataCanExport(){return !!(STATE.user&&STATE.user.role==="pd");}
+function ataDefaultBlock(){return CURRENT_PERIOD>1?CURRENT_PERIOD-1:1;}
+async function ataDownload(build){
+  if(STATE.ataBusy!=null)return;
+  set({ataBusy:build.part,ataErr:null});
+  try{
+    const res=await fetch(ATA_TEMPLATE_URL,{cache:"no-cache"});
+    if(!res.ok)throw new Error("The template file could not be loaded ("+res.status+").");
+    const bytes=ataFill(new Uint8Array(await res.arrayBuffer()),build);
+    const url=URL.createObjectURL(new Blob([bytes],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));
+    const a=document.createElement("a");a.href=url;a.download=ataFileName(build);document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),4000);
+    logActivity("export_ata","mm_attendance",null,{academic_year:build.ay,upto_block:build.upto,file:ataFileName(build)});
+    set({ataBusy:null});
+    showToast("Downloaded: "+ataFileName(build));
+  }catch(e){set({ataBusy:null,ataErr:e.message||String(e)});}
+}
+function renderAtaModal(){
+  if(!STATE.ataOpen||!ataCanExport())return null;
+  const ay=CURRENT_ACADEMIC_YEAR,blocks=ataBlocks(ay),today=ayISO(new Date());
+  const started=blocks.filter(b=>b.start<=today);
+  const upto=Math.min(STATE.ataBlock||ataDefaultBlock(),started.length||1);
+  const plan=ataPlan(ay,upto,today),build=plan.parts[0];
+  const I=plan.issues,last=build.blocks[upto-1];
+  const long=[].concat(...plan.parts.map(p=>p.longBlocks)),second=plan.parts[1]||null;
+  const NUM=["","one","two","three","four","five","six","seven","eight"];
+  const close=()=>set({ataOpen:false,ataErr:null});
+  const INK="#1F1A12",INK55="#5C5345",INK40="#6E6455",RULE="rgba(31,26,18,.1)",ACC="#a94e2c",OK="#26523A";
+  const go=(mod,blk)=>{const s={ataOpen:false,mod};if(mod==="quiz"){}else if(mod==="morning"){s.mmTab="attendance";s.mmBlock=blk;s.mmAY=ay;}else{s.teachTab="attendance";s.teachBlock=blk;s.teachAY=ay;}set(s);};
+  const count=k=>plan.parts.reduce((n,p)=>n+Object.keys(p.grid[k]).length,0);
+  const busy=STATE.ataBusy!=null;
+  const dl=(b,label)=>el("button",{cls:"sbtn primary",...(busy?{disabled:""}:{}),onClick:()=>ataDownload(b)},busy&&STATE.ataBusy===b.part?"Preparing\u2026":label);
+  // One line of the check list: a heading with its count, then the sessions under it.
+  function group(title,list,row,empty){
+    const n=list.length;
+    return el("div",{st:{padding:"14px 0",borderTop:"1px solid "+RULE}},
+      el("div",{st:{display:"flex",alignItems:"baseline",gap:"10px"}},
+        el("div",{st:{width:"26px",fontFamily:"'Playfair Display',Georgia,serif",fontSize:"1.05rem",fontWeight:"700",color:n?ACC:OK,flexShrink:"0"}},n?String(n):"\u2713"),
+        el("div",{st:{fontSize:".84rem",fontWeight:"600",color:INK,flex:"1"}},title),
+        n?null:el("div",{st:{fontSize:".84rem",color:INK40}},empty||"None")
+      ),
+      n?el("div",{st:{margin:"8px 0 0 36px",display:"flex",flexDirection:"column",gap:"5px"}},...list.map(row)):null
+    );
+  }
+  const sess=(mod)=>x=>el("div",{st:{display:"flex",alignItems:"baseline",gap:"10px",fontSize:".84rem",color:"#443C2F"}},
+    el("span",{st:{width:"118px",flexShrink:"0",fontVariantNumeric:"tabular-nums",color:INK}},ataDayLong(x.date)),
+    el("span",{st:{flex:"1",minWidth:"0"}},(x.topic||"No topic")+(x.why?" \u2014 "+x.why:"")+(x.blank?" \u2014 "+x.blank+" resident"+(x.blank>1?"s":"")+" with no mark":"")),
+    el("button",{st:{background:"none",border:"0",padding:"0",color:ACC,fontSize:".84rem",fontWeight:"600",cursor:"pointer",flexShrink:"0",textDecoration:"underline",textUnderlineOffset:"3px"},
+      onClick:()=>go(mod||(x.what==="Academic day"?"teaching":"morning"),x.blk)},mod==="quiz"?"Quiz marks":"Open")
+  );
+  const problems=I.mm.length+I.exam.length+I.ad.length+I.special.length+I.noName.length+I.noCol.length+I.tooMany;
+  return el("div",{cls:"modal-overlay",onClick:e=>{if(e.target===e.currentTarget)close();}},
+    el("div",{cls:"modal-card",st:{width:"640px",maxWidth:"100%",padding:"30px 32px"}},
+      el("div",{cls:"modal-header",st:{marginBottom:"6px"}},
+        el("div",null,
+          el("div",{st:{fontSize:".62rem",fontWeight:"700",letterSpacing:".15em",textTransform:"uppercase",color:ACC,marginBottom:"6px"}},"Academic and Training Affairs"),
+          el("div",{st:{fontFamily:"'Playfair Display',Georgia,serif",fontSize:"1.15rem",fontWeight:"700",color:INK,lineHeight:"1.25"}},"Program Attendance Form")
+        ),
+        el("button",{cls:"modal-close",onClick:close,"aria-label":"Close"},"\u00d7")
+      ),
+      el("div",{st:{fontSize:".84rem",color:INK55,lineHeight:"1.55",marginBottom:"20px"}},
+        "Fills the hospital's own Excel template for AY "+ay+"-"+String((ay+1)%100).padStart(2,"0")+", one column per rota block, from Block 1 to the end of the block you choose."),
+      el("div",{st:{display:"flex",alignItems:"center",gap:"12px",marginBottom:"8px",flexWrap:"wrap"}},
+        el("label",{for:"ata_blk",st:{fontSize:".84rem",fontWeight:"600",color:INK55}},"Fill up to the end of"),
+        el("select",{id:"ata_blk",st:{width:"auto",minWidth:"250px",fontSize:".84rem",padding:"8px 10px"},onChange:e=>set({ataBlock:Number(e.target.value),ataErr:null})},
+          ...started.map(b=>el("option",{value:String(b.blk),...(b.blk===upto?{selected:""}:{})},
+            "Block "+b.blk+" \u00b7 "+ataDay(b.start)+" \u2013 "+ataDay(b.end)+" "+b.end.slice(0,4)+(b.end>=today?" (in progress)":""))))
+      ),
+      el("div",{st:{fontSize:".84rem",color:INK55,lineHeight:"1.55",marginBottom:"18px"}},
+        plan.roster.length+" residents \u00b7 "+count("mr")+" morning reports held \u00b7 "+count("ad")+" academic days \u00b7 "+count("jc")+" journal club \u00b7 "+count("gr")+" grand rounds \u00b7 "+count("mm")+" M&M"+
+        (last.end>=today?" \u00b7 Block "+upto+" is filled to today":"")),
+      el("div",{st:{fontSize:".68rem",fontWeight:"700",letterSpacing:".08em",textTransform:"uppercase",color:INK55,marginBottom:"8px"}},"Check before you download"),
+      group("Morning meetings with no attendance marked",I.mm,sess("morning")),
+      group("Exam days with no quiz marks yet",I.exam,sess("quiz")),
+      group("Academic days with no attendance marked",I.ad,sess("teaching")),
+      group("Journal club, grand rounds or M&M with no attendance",I.special,sess("morning")),
+      group("Residents with no official name",I.noName,r=>el("div",{st:{fontSize:".84rem",color:"#443C2F"}},r.name+" \u2014 the portal name is used")),
+      group("Sessions the template has no column for",I.noCol,sess()),
+      I.tooMany?el("div",{st:{padding:"14px 0",borderTop:"1px solid "+RULE,fontSize:".84rem",color:ACC,fontWeight:"600"}},"The template has "+ATA_MAX_ROWS+" rows; the last "+I.tooMany+" residents do not fit."):null,
+      el("div",{st:{padding:"14px 0 0",borderTop:"1px solid "+RULE,fontSize:".84rem",color:INK40,lineHeight:"1.6"}},
+        [I.derived.length?I.derived.length+" exam day"+(I.derived.length>1?"s":"")+" read from the quiz marks ("+I.derived.map(x=>ataDay(x.date)).join(", ")+").":"",
+         I.partial.length?I.partial.length+" marked session"+(I.partial.length>1?"s":"")+" where one or more residents have no mark; those cells stay empty.":"",
+         long.map(b=>"Block "+b.blk+" runs "+(NUM[b.weeks]||b.weeks)+" weeks, so the form gets "+(b.weeks-ATA_WEEKS>1?"extra week columns":"a Week 5 column")+" for that block only.").join(" "),
+         second?"The template holds 12 blocks, so Block "+second.shown[0].blk+" is saved as a second file.":"",
+         "Late is written P. Outside rotation and leave are written EL. Arab Board trainees are left out. The ID column is left empty."].filter(Boolean).join(" ")),
+      STATE.ataErr?el("div",{cls:"alert-red",st:{marginTop:"14px",fontSize:".84rem"}},STATE.ataErr):null,
+      el("div",{st:{display:"flex",alignItems:"center",gap:"10px",marginTop:"22px",flexWrap:"wrap"}},
+        el("div",{st:{flex:"1",minWidth:"180px",fontSize:".84rem",color:INK55,lineHeight:"1.5"}},"Nothing is sent. The file is saved to this computer for you to send to ATA."),
+        el("button",{cls:"sbtn ghost",onClick:close},"Close"),
+        second?dl(build,"Download Blocks 1\u2013"+build.shown[build.shown.length-1].blk):dl(build,problems?"Download anyway":"Download"),
+        second?dl(second,"Download Block "+second.shown[0].blk):null
+      )
+    )
+  );
+}
 function exportAttendance(type, blk){
   const isMM = type === "mm";
   const sessions = (isMM ? mmSessions() : teachSessions())
@@ -21222,6 +21589,7 @@ function render(){
   if(STATE.oncallLessOpen){const _ocl=renderOncallLessModal();if(_ocl)app.appendChild(_ocl);}
   if(STATE.showPromoModal&&isPD())app.appendChild(renderPromoModal());
   if(STATE.showBroadcast)(isPD()||STATE.user?.role==="chief")&&app.appendChild(renderBroadcastModal());
+  if(STATE.ataOpen){const _ata=renderAtaModal();if(_ata)app.appendChild(_ata);}
   if(STATE.showCalModal)app.appendChild(renderCalModal());
   if(STATE.brDetailRid&&brIsLead())app.appendChild(renderBrDetailModal());
   if(STATE.cteMtg)app.appendChild(renderCteMeetingModal());
