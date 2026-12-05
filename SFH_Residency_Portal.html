@@ -2137,7 +2137,6 @@ async function loadAcademicYears(){
     applyPrivilegeSettings(setting("privileges"));
     applyReviewPeriods(setting("review_periods"));
     applyScfhsExempt(setting("scfhs_exempt"));
-    applyOfficialNames(setting("official_names"));
     KPI_YEAR_SHARES=(v=>(v&&typeof v==="object"&&!Array.isArray(v))?v:{})(setting("kpi_year_shares"));
     // An empty table is treated like a missing one: the built-in lists stay, and nothing goes blank.
     LISTS_ERR=(rc.error&&rc.error.message)||(ac.error&&ac.error.message)||null;
@@ -3420,7 +3419,7 @@ async function loadCoreData(){
   if(pverr)console.warn("account_privileges load error (non-critical)",pverr.message);
   if(kpierr)console.warn("kpi_scores load error (table may not exist yet)",kpierr.message);
   CONSULTANTS=(cons||[]).map(c=>({id:c.id,name:c.name,user:c.username}));
-  const mapped=(res||[]).map(r=>({id:r.id,name:r.name,user:r.username,level:r.level,ph:r.photo_initials||initialsFromName(r.name),yearStarted:r.year_started,chiefRole:r.chief_role||null,
+  const mapped=(res||[]).map(r=>({id:r.id,name:r.name,user:r.username,level:r.level,ph:r.photo_initials||initialsFromName(r.name),yearStarted:r.year_started,chiefRole:r.chief_role||null,official:String(r.official_name||"").trim(),
     outside:!!r.outside_rotator,specialty:r.primary_specialty||"",rotatorAY:r.rotator_ay??null}));
   const own=mapped.filter(r=>!r.outside);
   OUTSIDE=mapped.filter(r=>r.outside);
@@ -3988,7 +3987,7 @@ async function brIssueAwards(row){
 async function brIssueOne(row,p,cat,rid,existing,signed){
   const res=brPerson(rid,p.ay);if(!res)throw new Error("resident "+rid+" not found");
   const u=STATE.user,title=brAwardTitle(cat),when=row.announced_at||brNow().toISOString();
-  const blob=signed||await brCertificatePdf({title:title,name:res.name,dateText:brRiyadhDate(when),
+  const blob=signed||await brCertificatePdf({title:title,name:officialDr(res)||res.name,dateText:brRiyadhDate(when),
     quarterText:"Q"+p.q+" ("+brQuarterMonths(p.q)+") · Academic Year "+p.ay+"–"+(p.ay+1)});
   // the file: the shelf's bucket first, kpi-evidence where the shelf is not installed
   const path=rid+"/best_"+cat+"_resident_"+p.ay+"_q"+p.q+".pdf",fileName="Certificate - "+title+" - "+brAwardLabel(p)+".pdf";
@@ -5330,6 +5329,16 @@ function levelInAY(res,y){
 function resById(id){return RESIDENTS.find(r=>r.id==id)||INCOMING.find(r=>r.id==id)||OUTSIDE.find(r=>r.id==id);}
 function anyResById(id){return resById(id)||_inactiveResById[id]||null;}
 function dname(name){return(name||"").replace(/^Dr\.\s*/i,"");}
+// The name as registered in Mumaris (residents.official_name), for every file that leaves the
+// portal: certificates, Excel and PDF exports, printed forms. Screens keep the short display
+// name. Where no official name is entered (Arab Board trainees, a new joiner, a graduate) the
+// display name is used. Only the name is stored, never an ID number.
+function officialName(r){
+  if(!r)return "";
+  const live=r.id!=null?resById(r.id):null;
+  return String((live&&live.official)||r.official||"").trim()||dname(r.name).trim();
+}
+function officialDr(r){const n=officialName(r);return n?"Dr. "+n:"";}
 // On-call grid names: the first name alone. Two residents who share a first name get the last
 // initial ("Omar B."); if even that collides, the full name, so no two cells ever read alike.
 function ocShortName(res){
@@ -6916,16 +6925,19 @@ function rotTrackCumulative(){
 let SCFHS_EXEMPT=[];
 function applyScfhsExempt(v){SCFHS_EXEMPT=(v&&Array.isArray(v.ids))?v.ids.map(Number).filter(Number.isFinite):[];}
 function scfhsExempt(id){return SCFHS_EXEMPT.includes(Number(id));}
-// Names as they stand in Mumaris, for anything that leaves the portal. Kept in portal_settings
-// under "official_names" as {names:{"<resident id>":"<name>"}}; where none is entered the portal
-// name is used and the page says so.
-let SCFHS_NAMES={};
-function applyOfficialNames(v){SCFHS_NAMES=(v&&v.names&&typeof v.names==="object")?v.names:{};}
-function scOfficial(res){const n=SCFHS_NAMES[res.id];return (n&&String(n).trim())||res.name;}
+// Names as they stand in Mumaris, for anything that leaves the portal: residents.official_name,
+// read through officialName(). Where none is entered the portal name is used and the page says so.
+function scOfficial(res){return officialName(res);}
+function scHasOfficial(res){const live=resById(res.id)||res;return !!String(live.official||"").trim();}
 async function scSaveNames(names){
-  const{error}=await sb.from("portal_settings").upsert({key:"official_names",value:{names},updated_at:new Date().toISOString(),updated_by:STATE.user.profileId},{onConflict:"key"});
-  if(error){showToast("Not saved: "+error.message);return;}
-  SCFHS_NAMES=names;STATE.scNamesEdit=null;showToast("Saved.","success");render();
+  const changed=RESIDENTS.filter(r=>Object.prototype.hasOwnProperty.call(names,r.id)&&String(names[r.id]||"").trim()!==(r.official||""));
+  for(const r of changed){
+    const v=String(names[r.id]||"").trim();
+    const{error}=await sb.from("residents").update({official_name:v||null}).eq("id",r.id);
+    if(error){showToast("Not saved for "+r.name+": "+error.message);render();return;}
+    r.official=v;
+  }
+  STATE.scNamesEdit=null;showToast(changed.length?"Saved.":"Nothing was changed.","success");render();
 }
 function scCanSee(){return !!STATE.user&&isPdRole(STATE.user.role);}
 async function scSaveExempt(ids){
@@ -7364,20 +7376,20 @@ function rotTrackStats(){
     el("div",{cls:"sc-h",st:{fontSize:"1.05rem"}},"Names for the minutes"),
     STATE.scNamesEdit?
       el("div",null,
-        el("div",{cls:"sc-hsub"},"The name as it stands in Mumaris. The copied, exported and printed table uses it; the rest of the portal is unchanged."),
+        el("div",{cls:"sc-hsub"},"The name as it stands in Mumaris. Every file the portal produces uses it (certificates, exports, printed forms); on screen the portal keeps the short name."),
         el("div",{cls:"sc-names"},...list.map(s=>el("label",null,
           el("span",null,s.res.name+" ("+s.res.level+")"),
           el("input",{type:"text",value:STATE.scNamesEdit[s.res.id]||"",placeholder:"Name in Mumaris",
             onInput:e=>{STATE.scNamesEdit[s.res.id]=e.target.value;}})))),
         el("div",{st:{display:"flex",gap:"8px",marginTop:"16px"}},
-          el("button",{cls:"sc-btn solid",onClick:()=>{const out={};Object.keys(STATE.scNamesEdit).forEach(k=>{const v=String(STATE.scNamesEdit[k]||"").trim();if(v)out[k]=v;});scSaveNames(out);}},"Save"),
+          el("button",{cls:"sc-btn solid",onClick:()=>scSaveNames(Object.assign({},STATE.scNamesEdit))},"Save"),
           el("button",{cls:"sc-btn",onClick:()=>set({scNamesEdit:null})},"Cancel"))):
       el("div",{st:{display:"flex",gap:"14px",alignItems:"center",flexWrap:"wrap",marginTop:"6px"}},
         el("div",{cls:"sc-hsub",st:{marginTop:"0",flex:"1",minWidth:"260px"}},
-          (()=>{const miss=list.filter(s=>!(SCFHS_NAMES[s.res.id]&&String(SCFHS_NAMES[s.res.id]).trim()));
+          (()=>{const miss=list.filter(s=>!scHasOfficial(s.res));
             return miss.length?(miss.length+" of "+list.length+" residents have no Mumaris name entered, so the table shows their portal name: "+miss.map(s=>s.res.name).join(", ")+"."):
               "The table for the minutes uses the Mumaris name of every resident.";})()),
-        STATE.user.role==="pd"?el("button",{cls:"sc-btn",onClick:()=>set({scNamesEdit:Object.assign({},SCFHS_NAMES)})},"Edit names"):null),
+        STATE.user.role==="pd"?el("button",{cls:"sc-btn",onClick:()=>{const m={};list.forEach(s=>{m[s.res.id]=(resById(s.res.id)||s.res).official||"";});set({scNamesEdit:m});}},"Edit names"):null),
     scSheetEl(list,levels,reach)
   );
 }
@@ -8609,7 +8621,7 @@ function exportAttendance(type, blk){
       return st || "—";
     });
     const pct = sessions.length ? Math.round(present/sessions.length*100)+"%" : "—";
-    return [r.name, r.level, ...cols, pct];
+    return [officialName(r), r.level, ...cols, pct];
   });
   const aoa = [headers, ...rows];
   const ws = XLSX.utils.aoa_to_sheet(aoa);
@@ -8630,7 +8642,7 @@ function exportRota(){
         if(info.lines)return info.lines.map(l=>l.rot+" ("+l.wk+")").join(" / ");
         return info.rot+(info.split?" (½ AL)":"");
       });
-      rows.push([r.name+(r.outside?" (outside rotator"+(r.specialty?", "+r.specialty:"")+")":""),r.level,...cols]);
+      rows.push([officialName(r)+(r.outside?" (outside rotator"+(r.specialty?", "+r.specialty:"")+")":""),r.level,...cols]);
     });
   });
   const ws=XLSX.utils.aoa_to_sheet([headers,...rows]);
@@ -8645,9 +8657,9 @@ function exportSchedule(type,blk){
   if(!sessions.length)return;
   const headers=isMM?["Day","Date","Topic","Presenter","Moderator","Consultant"]:["Day","Date","Specialty","Topic","Presenter"];
   const rows=sessions.map(s=>{
-    const presName=s.presenter_resident_id?resById(s.presenter_resident_id)?.name||s.presenter_label||"":s.presenter_label||"";
+    const presName=s.presenter_resident_id?officialName(resById(s.presenter_resident_id))||s.presenter_label||"":s.presenter_label||"";
     if(isMM){
-      const modName=s.moderator_resident_id?resById(s.moderator_resident_id)?.name||s.moderator_label||"":s.moderator_label||"";
+      const modName=s.moderator_resident_id?officialName(resById(s.moderator_resident_id))||s.moderator_label||"":s.moderator_label||"";
       return[s.day_label||"",s.session_date,s.topic||"",presName,modName,s.consultant_label||""];
     }
     return[s.day_label||"",s.session_date,s.specialty_label||"",s.topic||"",presName+(s.role_label?" ("+s.role_label+")":"")];
@@ -8679,7 +8691,7 @@ function exportOncall(blk){
     const day=DN[d.getDay()];
     const isWe=d.getDay()===5||d.getDay()===6;
     const sl=byDate[ds]||{};
-    const nm=e=>e?(e.resident_id?resById(e.resident_id)?.name||"":e.resident_name||"")+(e.is_extra?" [EXTRA]":""):"";
+    const nm=e=>e?(e.resident_id?officialName(resById(e.resident_id)):e.resident_name||"")+(e.is_extra?" [EXTRA]":""):"";
     rows.push([ds,day].concat(ocCols.flatMap(c=>c.slots.map(x=>ocColShownOn(c,ds)?nm(sl[x.slot_key]):"—"))));
   }
   const ws=XLSX.utils.aoa_to_sheet([headers,...rows]);
@@ -8701,7 +8713,7 @@ function exportQuizAll(){
       return"";
     });
     const avg=count?Math.round(total/count)+"%":"—";
-    return[r.name,r.level,...scores,avg];
+    return[officialName(r),r.level,...scores,avg];
   });
   const ws=XLSX.utils.aoa_to_sheet([headers,...rows]);
   ws["!cols"]=[{wch:24},{wch:6},...pubQ.map(()=>({wch:16})),{wch:10}];
@@ -8720,7 +8732,7 @@ function exportLeave(){
     const eduApproved=ld.manual.filter(x=>x.approved&&x.comment?.startsWith("[EDU]")).reduce((a,x)=>a+(x.days||0),0);
     const absenceDays=ld.absences.reduce((a,x)=>a+(x.days||0),0);
     const remaining=annualQuota()-(annualApproved+rotaDays);
-    return[r.name,r.level,ld.rota.length,annualApproved+rotaDays,eduApproved,absenceDays,remaining];
+    return[officialName(r),r.level,ld.rota.length,annualApproved+rotaDays,eduApproved,absenceDays,remaining];
   });
   const ws=XLSX.utils.aoa_to_sheet([headers,...rows]);
   ws["!cols"]=[{wch:24},{wch:6},{wch:14},{wch:18},{wch:16},{wch:16},{wch:18}];
@@ -9270,7 +9282,7 @@ function exportKpiPDF(res,k){
       (qd.research_milestone?`<br>Research: ${esc(qd.research_milestone)}${qd.research_achieved?" — achieved":""}`:"")+
       (qd.improvement_area?`<br>Improvement: ${esc(qd.improvement_area)}${qd.improvement_achieved?" — achieved":""}`:"")+`</div>`;}).join("");
   const head=cv&&cv.applicable?`${cv.met} of ${cv.applicable}`:"—";
-  const html=`<!DOCTYPE html><html><head><meta charset="utf-8"><title>KPI Report – ${esc(res.name)}</title>
+  const html=`<!DOCTYPE html><html><head><meta charset="utf-8"><title>KPI Report – ${esc(officialDr(res))}</title>
   <style>body{font-family:Arial,sans-serif;margin:32px;color:#111827}h1{color:#c96a4a;margin-bottom:4px}
   .sub{color:#6b7280;font-size:.9rem;margin-bottom:20px}.score{font-size:2.5rem;font-weight:900;color:#26523A}
   h2{font-size:1rem;color:#374151;margin:20px 0 8px;border-bottom:2px solid #e5e7eb;padding-bottom:4px}
@@ -9278,7 +9290,7 @@ function exportKpiPDF(res,k){
   td{padding:8px 12px;border-bottom:1px solid #e5e7eb;font-size:.88rem;vertical-align:top}
   .footer{margin-top:32px;font-size:.75rem;color:#9ca3af}@media print{body{margin:16px}}</style></head>
   <body>
-  <h1>KPI Report — ${esc(res.name)}</h1>
+  <h1>KPI Report — ${esc(officialDr(res))}</h1>
   <div class="sub">${esc(res.level)} · Mentor: ${esc(mentorName(res.id))} · AY ${kpiAY()}–${kpiAY()+1}</div>
   <div class="score">${head}</div><div style="color:#6b7280;margin-bottom:8px">CanMEDS standards met${cv&&cv.complete?"":" · record not yet confirmed complete"}</div>
   <h2>KPI — met the standard?</h2>
@@ -11964,7 +11976,8 @@ function renderAdminResidents(){
               if(STATE.adminEditResId===r.id){
                 return el("tr",null,
                   el("td",null,r.id),
-                  el("td",null,el("input",{cls:"input-sm",id:"er_name_"+r.id,value:r.name})),
+                  el("td",null,el("input",{cls:"input-sm",id:"er_name_"+r.id,value:r.name}),
+                    STATE.user.role==="pd"?el("input",{cls:"input-sm",id:"er_official_"+r.id,value:r.official||"",placeholder:"Official name (Mumaris)",title:"Official name as registered in Mumaris: used on certificates, exports and printed forms",st:{display:"block",marginTop:"4px"}}):null),
                   el("td",null,el("select",{cls:"input-sm",id:"er_level_"+r.id},
                     ["R1","R2","R3","R4"].map(l=>el("option",{value:l,...(r.level===l?{selected:""}:{})},l))
                   )),
@@ -11979,7 +11992,10 @@ function renderAdminResidents(){
                         const name=drName(document.getElementById("er_name_"+r.id).value)||r.name;
                         const level=document.getElementById("er_level_"+r.id).value;
                         const m=parseInt(document.getElementById("er_mentor_"+r.id).value)||null;
-                        const{error}=await sb.from("residents").update({name,level,mentor_id:m}).eq("id",r.id);
+                        const erPatch={name,level,mentor_id:m};
+                        const erOff=document.getElementById("er_official_"+r.id);
+                        if(erOff)erPatch.official_name=dname(drName(erOff.value)).trim()||null;
+                        const{error}=await sb.from("residents").update(erPatch).eq("id",r.id);
                         if(error){showToast("Could not save: "+error.message);return;}
                         // The login carries its own copy of the name (the greeting, the voter
                         // list). Keep it in step, or the two drift apart after a rename.
@@ -12716,13 +12732,18 @@ function renderProfileInfo(res){
   return el("div",{cls:"card"},
     el("div",{cls:"card-title"},"Resident Information"),
     el("div",{cls:"grid-2",st:{marginBottom:"12px"}},
-      el("div",null,el("label",null,"Full Name"),el("input",{id:"pi_name",value:res.name})),
+      el("div",null,el("label",null,"Name shown in the portal"),el("input",{id:"pi_name",value:res.name})),
       el("div",null,
         el("label",null,"Username"),
         el("input",{id:"pi_user",value:res.user,...(hasLogin?{disabled:""}:{})}),
         hasLogin?el("p",{cls:"sh"},"Username is locked once a login exists (it's tied to their sign-in email)."):null
       )
     ),
+    STATE.user.role==="pd"?el("div",{st:{marginBottom:"12px"}},
+      el("label",null,"Official name (as registered in Mumaris)"),
+      el("input",{id:"pi_official",value:res.official||"",placeholder:"For example: Abdullah Fareed"}),
+      el("p",{cls:"sh"},"Used on certificates, Excel and PDF exports and printed forms. Leave it empty and those files use the portal name. Screens keep the short name.")
+    ):null,
     el("div",{cls:"grid-2",st:{marginBottom:"12px"}},
       el("div",null,
         el("label",null,"Level"),
@@ -12742,6 +12763,8 @@ function renderProfileInfo(res){
       const level=document.getElementById("pi_level").value;
       const m=parseInt(document.getElementById("pi_mentor").value)||null;
       const patch={name,level,mentor_id:m};
+      const offEl=document.getElementById("pi_official");
+      if(offEl)patch.official_name=dname(drName(offEl.value)).trim()||null;
       if(!hasLogin){
         const user=document.getElementById("pi_user").value.trim()||res.user;
         patch.username=user;
@@ -15464,7 +15487,7 @@ function cteExport(ay){
     if(!ordered.length){rows.push([c.name,"","(no members)","",fac]);return;}
     ordered.forEach(m=>{
       const r=anyResById(m.resident_id);
-      rows.push([c.name,RL[m.role]||m.role,r?dname(r.name):"#"+m.resident_id,r?r.level:"",fac]);
+      rows.push([c.name,RL[m.role]||m.role,r?officialName(r):"#"+m.resident_id,r?r.level:"",fac]);
     });
   });
   const ws=XLSX.utils.aoa_to_sheet([headers,...rows]);
@@ -19982,6 +20005,7 @@ function meInjectCss(){
     ".me-btn{background:#c96a4a;color:#FEFBF3;border:none;border-radius:999px;padding:10px 22px;font:inherit;font-size:.84rem;font-weight:600;cursor:pointer}"+
     ".me-btn.ghost{background:transparent;color:#1F1A12;border:1px solid rgba(31,26,18,.18)}"+
     ".me-btn:disabled{opacity:.5;cursor:default}"+
+    ".me-prt{display:none}@media print{body.me-printing .me-scr{display:none}body.me-printing .me-prt{display:inline}}"+
     "@media (max-width:760px){.me-role{grid-template-columns:1fr;gap:10px}.me-seg{flex-wrap:nowrap}.me-seg button{padding:8px 4px;font-size:.62rem}}"+
     "@media print{body.me-printing .sidebar,body.me-printing .mob-topbar,body.me-printing .me-noprint{display:none!important}body.me-printing .app-layout{display:block}body.me-printing .main-area{overflow:visible;height:auto}body.me-printing .content{max-width:none;padding:0}body.me-printing .me-role{break-inside:avoid}body.me-printing textarea{border:none;padding:0;min-height:0}}";
   document.head.appendChild(s);
@@ -20118,7 +20142,7 @@ function meFormView(r){
     el("div",{st:{display:"flex",justifyContent:"space-between",alignItems:"flex-end",gap:"16px",flexWrap:"wrap",marginBottom:"8px"}},
       el("div",null,
         el("div",{st:{fontSize:".68rem",fontWeight:"700",letterSpacing:".1em",textTransform:"uppercase",color:"#a94e2c",marginBottom:"8px"}},"Individualized Learning Plan · CanMEDS"),
-        el("h1",{st:{fontFamily:"'Playfair Display',serif",fontSize:"2rem",fontWeight:"400",color:"#1F1A12",margin:"0 0 4px"}},r.name),
+        el("h1",{st:{fontFamily:"'Playfair Display',serif",fontSize:"2rem",fontWeight:"400",color:"#1F1A12",margin:"0 0 4px"}},el("span",{cls:"me-scr"},r.name),el("span",{cls:"me-prt"},officialDr(r))),
         el("div",{st:{fontSize:".84rem",color:"#5C5345"}},r.level+" · "+ayLabel(meAY())+" · "+meQLabel(meAY(),q)+" · Mentor: ",el("span",{st:{color:"#1F1A12"}},who))),
       el("div",{st:{textAlign:"right"}},
         el("div",{cls:"me-lbl",st:{marginBottom:"2px"}},locked?"Submitted":ex?"Draft":"Not started"),
@@ -20951,7 +20975,7 @@ function saCompareView(r){
     el("div",{st:{display:"flex",justifyContent:"space-between",alignItems:"flex-end",gap:"16px",flexWrap:"wrap",marginBottom:"8px"}},
       el("div",null,
         el("div",{cls:"me-lbl"},"Milestone self-assessment · beside the mentor's learning plan"),
-        el("h1",{st:{fontFamily:"'Playfair Display',serif",fontSize:"2rem",fontWeight:"400",color:"#1F1A12",margin:"0 0 4px"}},r.name),
+        el("h1",{st:{fontFamily:"'Playfair Display',serif",fontSize:"2rem",fontWeight:"400",color:"#1F1A12",margin:"0 0 4px"}},el("span",{cls:"me-scr"},r.name),el("span",{cls:"me-prt"},officialDr(r))),
         el("div",{st:{fontSize:".84rem",color:"#5C5345"}},r.level+" · "+saPeriodLine(p)+" · Mentor: ",el("span",{st:{color:"#1F1A12"}},MENTORS[r.id]?mentorName(r.id):"No official mentor"))),
       el("div",{st:{display:"flex",gap:"28px",textAlign:"right"}},
         el("div",null,el("div",{cls:"me-lbl",st:{marginBottom:"2px"}},"Own rating"),el("div",{st:{fontFamily:"'Playfair Display',serif",fontSize:"2.4rem",lineHeight:"1",color:"#1F1A12"}},own!=null?own.toFixed(1):"—"),el("div",{st:{fontSize:".7rem",color:"#5C5345"}},"average Milestone level")),
