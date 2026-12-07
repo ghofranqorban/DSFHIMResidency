@@ -186,6 +186,117 @@ tr:hover .sticky-col{background:#fdf9f5;}
 .oc-avail-grp .row .rot-badge{font-size:.66rem;}
 .oc-rot-badge{font-size:.63rem;background:rgba(164,122,40,.14);color:#6a4c10;border:1px solid rgba(164,122,40,.4);border-radius:4px;padding:1px 5px;display:inline-block;margin-top:2px;white-space:nowrap;font-weight:700;}
 .oc-rot-badge.away{background:rgba(181,32,64,.1);color:#8f1832;border-color:rgba(181,32,64,.35);}
+.oc-swap-badge{font-size:.63rem;font-weight:700;color:#3d4f6b;background:rgba(74,106,138,.13);border:1px solid rgba(74,106,138,.38);border-radius:4px;padding:1px 5px;display:inline-block;margin-top:2px;white-space:nowrap;}
+.ocs-h{display:flex;align-items:center;gap:8px;font-size:.66rem;font-weight:700;text-transform:uppercase;letter-spacing:.1em;color:#5C5345;margin:26px 0 12px;}
+.ocs-h:first-child{margin-top:0;}
+.ocs-h span{font-size:.66rem;font-weight:700;letter-spacing:0;color:#5C5345;background:rgba(31,26,18,.07);border-radius:999px;padding:1px 8px;}
+.ocs-inbox{margin-bottom:26px;}
+.ocs-ticket{background:#F6EFE2;border-radius:14px;padding:18px 20px 16px;margin-bottom:12px;}
+.ocs-ticket.act{box-shadow:0 0 0 1.5px rgba(157,74,42,.38);}
+.ocs-top{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px;}
+.ocs-kind{display:inline-flex;align-items:center;gap:6px;font-size:.66rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#9d4a2a;}
+.ocs-when{font-size:.74rem;color:#5C5345;}
+.ocs-chip{margin-left:auto;font-size:.7rem;font-weight:700;border-radius:999px;padding:3px 11px;white-space:nowrap;display:inline-block;}
+.ocs-chip.wait{color:#6a4c10;background:rgba(164,122,40,.18);}
+.ocs-chip.ok{color:#26523A;background:rgba(127,184,156,.26);}
+.ocs-chip.no{color:#8f1832;background:rgba(181,32,64,.1);}
+.ocs-chip.off{color:#5C5345;background:rgba(31,26,18,.08);}
+.ocs-rowchip{margin-left:0;}
+.ocs-trade{display:grid;grid-template-columns:minmax(0,1fr) 48px minmax(0,1fr);align-items:start;}
+.ocs-who{font-family:'Playfair Display',Georgia,serif;font-weight:700;font-size:1.02rem;color:#1F1A12;line-height:1.25;}
+.ocs-who small{font-family:'Inter',system-ui,sans-serif;font-size:.68rem;font-weight:700;color:#5C5345;margin-left:7px;letter-spacing:.04em;}
+.ocs-role{font-size:.62rem;font-weight:700;text-transform:uppercase;letter-spacing:.1em;color:#6E6455;margin:3px 0 9px;}
+.ocs-shift{display:flex;align-items:center;gap:12px;}
+.ocs-leaf{width:50px;flex-shrink:0;text-align:center;border-radius:10px;background:#FEFBF3;padding:6px 0 7px;line-height:1;}
+.ocs-leaf.we{background:#e3eadc;}
+.ocs-leaf b{display:block;font-family:'Playfair Display',Georgia,serif;font-size:1.4rem;font-weight:700;color:#1F1A12;margin:2px 0 3px;}
+.ocs-leaf span{display:block;font-size:.58rem;font-weight:700;text-transform:uppercase;letter-spacing:.09em;color:#5C5345;}
+.ocs-slot{display:block;font-weight:600;font-size:.86rem;color:#1F1A12;}
+.ocs-hrs{display:block;font-size:.76rem;color:#5C5345;margin-top:2px;}
+.ocs-none{font-size:.8rem;color:#443C2F;line-height:1.5;max-width:30ch;}
+.ocs-arrow{display:flex;align-items:center;justify-content:center;color:#9d4a2a;align-self:center;}
+.ocs-issues{margin-top:12px;display:flex;flex-direction:column;gap:5px;}
+.ocs-issues+.ocs-issues{margin-top:5px;}
+.ocs-issue{display:flex;align-items:flex-start;gap:7px;font-size:.78rem;line-height:1.4;font-weight:600;}
+.ocs-issue.warn{color:#6a4c10;}
+.ocs-issue.block{color:#8f1832;}
+.ocs-issue.fine{color:#26523A;font-weight:500;}
+.ocs-issue>span:first-child{margin-top:2px;}
+.ocs-reason{margin-top:12px;font-size:.8rem;color:#443C2F;line-height:1.5;}
+.ocs-reason b{font-size:.62rem;font-weight:700;text-transform:uppercase;letter-spacing:.1em;color:#6E6455;margin-right:8px;}
+.ocs-meta{margin-top:12px;font-size:.76rem;color:#5C5345;}
+.ocs-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:16px;padding-top:14px;border-top:1px solid rgba(31,26,18,.09);}
+.ocs-actions .sbtn{padding:8px 18px;border-radius:999px;}
+.ocs-actions .sbtn.ghost{background:#FEFBF3;}
+.ocs-actions .sbtn[disabled]{opacity:.45;cursor:not-allowed;}
+.ocs-hint{flex:1;min-width:200px;font-size:.76rem;color:#5C5345;line-height:1.45;}
+.ocs-ask{padding:6px 13px!important;font-size:.76rem!important;border-radius:999px!important;white-space:nowrap;flex-shrink:0;}
+.ocs-empty{font-size:.84rem;color:#5C5345;margin:0 0 8px;}
+.ocs-head{display:flex;align-items:flex-start;gap:16px;flex-wrap:wrap;margin-bottom:24px;}
+.ocs-head p{flex:1;min-width:260px;margin:0;font-size:.86rem;line-height:1.55;color:#443C2F;max-width:62ch;}
+.ocs-head .sbtn{border-radius:999px;}
+.ocs-tally{display:flex;flex-direction:column;}
+.ocs-tally .row{display:flex;align-items:center;gap:18px;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid rgba(31,26,18,.07);font-size:.82rem;}
+.ocs-tally .n{flex:1;min-width:160px;font-weight:600;color:#1F1A12;}
+.ocs-tally .n small{font-weight:700;font-size:.68rem;color:#5C5345;margin-left:7px;}
+.ocs-tally .c{color:#5C5345;font-size:.78rem;}
+.ocs-tally .net{min-width:96px;text-align:right;font-weight:700;color:#5C5345;}
+.ocs-tally .net.up{color:#9d4a2a;}
+.ocs-tally .net.down{color:#26523A;}
+.ocs-logwrap{overflow-x:auto;}
+.ocs-log{width:100%;border-collapse:collapse;min-width:640px;}
+.ocs-log th{text-align:left;font-size:.66rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:#5C5345;background:#F6EFE2;padding:10px 14px;}
+.ocs-log td{padding:11px 14px;border-bottom:1px solid rgba(31,26,18,.07);font-size:.82rem;color:#1F1A12;vertical-align:top;}
+.ocs-log .n{font-weight:600;}
+.ocs-log .d{font-size:.76rem;color:#5C5345;}
+.ocs-log .q{font-size:.74rem;color:#5C5345;font-style:italic;margin-top:2px;}
+.ocs-modal .modal-header{margin-bottom:6px;}
+.ocs-lead{margin:0 0 4px;font-size:.82rem;line-height:1.5;color:#443C2F;}
+.ocs-label{font-size:.62rem;font-weight:700;text-transform:uppercase;letter-spacing:.1em;color:#5C5345;margin:18px 0 7px;}
+.ocs-mine{background:#F6EFE2;border-radius:12px;padding:12px 16px 14px;margin-top:10px;}
+.ocs-mine .ocs-role{margin-top:0;}
+.ocs-two{display:grid;grid-template-columns:1fr 1fr;gap:14px;}
+.ocs-two .ocs-label{margin-top:14px;}
+.ocs-segs{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+.ocs-seg{text-align:left;background:#FEFBF3;border:1.5px solid rgba(31,26,18,.14);border-radius:12px;padding:11px 14px 12px;cursor:pointer;display:flex;flex-direction:column;gap:4px;font-family:inherit;transition:border-color .15s,background .15s;}
+.ocs-seg .t{display:inline-flex;align-items:center;gap:7px;font-weight:700;font-size:.88rem;color:#1F1A12;}
+.ocs-seg .s{font-size:.75rem;line-height:1.4;color:#5C5345;}
+.ocs-seg.on{border-color:#9d4a2a;background:rgba(201,106,74,.07);}
+.ocs-seg.on .t{color:#9d4a2a;}
+.ocs-fine{font-size:.76rem;color:#5C5345;margin-top:6px;line-height:1.45;}
+.ocs-check{display:flex;align-items:center;gap:8px;font-size:.78rem;color:#443C2F;margin-top:8px;cursor:pointer;}
+.ocs-check input{width:15px;height:15px;accent-color:#9d4a2a;flex-shrink:0;}
+.ocs-picks{display:flex;flex-direction:column;gap:6px;max-height:232px;overflow-y:auto;}
+.ocs-pick{display:flex;align-items:center;gap:12px;text-align:left;background:#FEFBF3;border:1.5px solid rgba(31,26,18,.1);border-radius:12px;padding:7px 12px 7px 8px;cursor:pointer;font-family:inherit;transition:border-color .15s,background .15s;}
+.ocs-pick .ocs-leaf{background:#F6EFE2;width:46px;}
+.ocs-pick .ocs-leaf.we{background:#e3eadc;}
+.ocs-pick .ocs-leaf b{font-size:1.2rem;}
+.ocs-pick .mid{flex:1;min-width:0;}
+.ocs-pick.on{border-color:#9d4a2a;background:rgba(201,106,74,.07);}
+.ocs-pick.off{opacity:.55;cursor:not-allowed;}
+.ocs-tag{font-size:.68rem;font-weight:700;border-radius:999px;padding:2px 9px;white-space:nowrap;max-width:48%;overflow:hidden;text-overflow:ellipsis;}
+.ocs-tag.warn{color:#6a4c10;background:rgba(164,122,40,.16);}
+.ocs-tag.block{color:#8f1832;background:rgba(181,32,64,.1);}
+.ocs-checkbox{margin-top:16px;background:#F6EFE2;border-radius:12px;padding:12px 16px 13px;}
+.ocs-checkbox .ocs-role{margin:0 0 7px;}
+.ocs-checkbox .ocs-issues{margin-top:0;}
+.ocs-checkbox .ocs-issues+.ocs-issues{margin-top:5px;}
+.ocs-steps{margin-top:16px;font-size:.76rem;line-height:1.55;color:#5C5345;}
+.ocs-modal .modal-footer .sbtn{border-radius:999px;}
+.ocs-modal .modal-footer .sbtn[disabled]{opacity:.45;cursor:not-allowed;}
+@media(max-width:700px){
+  .ocs-trade{grid-template-columns:1fr;gap:4px;}
+  .ocs-arrow{justify-content:flex-start;padding:8px 0 8px 14px;transform:none;}
+  .ocs-chip{margin-left:0;}
+  .ocs-ticket{padding:16px 14px 14px;}
+  .ocs-two,.ocs-segs{grid-template-columns:1fr;}
+  .ocs-tag{max-width:40%;}
+  .ocs-actions{justify-content:stretch;}
+  .ocs-actions .sbtn{flex:1;justify-content:center;}
+}
+.ocs-modal .modal-footer{display:flex;justify-content:flex-end;gap:8px;margin-top:20px;}
+.ocs-actions .sbtn.primary,.ocs-modal .modal-footer .sbtn.primary{background:#a94e2c;}
+.ocs-actions .sbtn.primary:hover,.ocs-modal .modal-footer .sbtn.primary:hover{background:#9d4a2a;}
 /* ── Full-screen schedule view ── */
 #oc-fullscreen{position:fixed;inset:0;background:#F6EFE2;z-index:9000;display:none;flex-direction:column;}
 #oc-fullscreen.open{display:flex;}
@@ -5648,6 +5759,7 @@ function renderLogin(){
     loadOncallPrefs();
     loadOncallPrefsStatus();
     loadOncallLess();
+    loadOncallSwaps();
     loadBestResident();
     render();
   }
@@ -6257,6 +6369,7 @@ function renderModGrid(){
       myDuties.length>3?el("div",{cls:"sh",st:{marginTop:"4px"}},"+"+(myDuties.length-3)+" more — click to view"):null
     )
   );
+  const swAlert=ocSwapHomeAlert();if(swAlert)alerts.push(swAlert);
   const fbAlert=fbHomeAlert();if(fbAlert)alerts.push(fbAlert);
   const alertsDiv=alerts.length?el("div",{cls:"home-alerts"},
     ...alerts
@@ -19339,6 +19452,349 @@ function renderCalendar(){
     )
   );
 }
+// ─── ON-CALL SWAPS AND COVERS ────────────────────────────────────────────────
+// A resident asks a colleague of the same seniority group to swap an on-call (each takes the
+// other's) or to cover it (nothing in return). The colleague answers; an accepted request then
+// waits for whoever may edit the on-call schedule. Only that approval changes oncall_schedule,
+// and it happens in the database (supabase/add_oncall_swaps.sql): the portal never writes to
+// oncall_swaps or, for a swap, to oncall_schedule. Until that SQL is run the table does not
+// load, ONCALL_SWAPS_OK stays false and none of this is drawn.
+// Live year only: ONCALL_DATA, not ocData(), on purpose.
+let ONCALL_SWAPS=[],ONCALL_SWAPS_OK=false;
+let _ocSwapReason="";
+async function loadOncallSwaps(){
+  const{data,error}=await fetchAllRows(()=>sb.from("oncall_swaps").select("*").eq("academic_year",CURRENT_ACADEMIC_YEAR).order("id",{ascending:false}));
+  if(error){ONCALL_SWAPS_OK=false;ONCALL_SWAPS=[];return;}
+  ONCALL_SWAPS_OK=true;ONCALL_SWAPS=data||[];
+  if(STATE.user&&!STATE.loading&&(!STATE.mod||STATE.mod==="oncall")&&!STATE.ocSwap)render();
+}
+const OCS_DN=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+const OCS_MO=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+function ocSwapsOn(){return ONCALL_SWAPS_OK&&ocAY()===CURRENT_ACADEMIC_YEAR;}
+function ocSwapGroup(r){return r&&(r.level==="R3"||r.level==="R4")?"senior":"junior";}
+function ocSwapToday(){return toLocalYMD(new Date());}
+// "expired" is not stored: an open request whose on-call date has passed simply is one.
+function ocSwapState(s){
+  if(s.status==="pending"||s.status==="accepted"){const t=ocSwapToday();if(s.from_date<t||(s.to_date&&s.to_date<t))return"expired";}
+  return s.status;
+}
+function ocSwapIsOpen(s){const st=ocSwapState(s);return st==="pending"||st==="accepted";}
+function ocSwapOpenFor(date,slot){return ONCALL_SWAPS.find(s=>ocSwapIsOpen(s)&&((s.from_date===date&&s.from_slot===slot)||(s.to_date===date&&s.to_slot===slot)))||null;}
+// The approved swap or cover that put this resident on this shift. Compared against who holds
+// the shift now, so a later edit of the schedule drops the mark instead of leaving a stale one.
+function ocSwapMark(entry){
+  if(!entry||!entry.resident_id)return null;
+  return ONCALL_SWAPS.find(s=>s.status==="approved"&&(
+    (s.from_date===entry.schedule_date&&s.from_slot===entry.slot_key&&s.partner_id===entry.resident_id)||
+    (s.to_date===entry.schedule_date&&s.to_slot===entry.slot_key&&s.requester_id===entry.resident_id)))||null;
+}
+function ocSwapEntry(date,slot){return ONCALL_DATA.find(e=>e.schedule_date===date&&e.slot_key===slot)||null;}
+function ocSwapName(rid){const r=anyResById(rid);return r?dname(r.name):"Resident";}
+function ocSwapDay(ds){const d=oncallDateObj(ds);return{dow:OCS_DN[d.getDay()],d:d.getDate(),mo:OCS_MO[d.getMonth()],we:isWeekendDate(ds)};}
+function ocSwapDayText(ds){const p=ocSwapDay(ds);return p.dow.slice(0,3)+" "+p.d+" "+p.mo;}
+function ocSwapSlotText(slot){const x=ocSlotByKey(slot);return x?ocSlotFullLabel(x):slot;}
+function ocSwapStamp(ts){if(!ts)return"";const d=new Date(ts);return d.getDate()+" "+OCS_MO[d.getMonth()];}
+function ocSwapBy(s){
+  const m={pd:"Program Director",deputy_pd:"Deputy Program Director",chief:"Chief Resident"};
+  const nm=s.decided_by_resident?ocSwapName(s.decided_by_resident):null;
+  return m[s.decided_by_role]?(m[s.decided_by_role]+(nm&&s.decided_by_role==="chief"?" ("+nm+")":"")):(nm||"On-call committee");
+}
+// What taking `takeDate` would mean for one resident, once the shift they hand over
+// (giveDate/giveSlot, if any) is off their list. "block" stops a resident's request; "warn" is
+// for the two residents and the approver to weigh.
+function ocSwapIssues(rid,takeDate,takeSlot,giveDate,giveSlot){
+  const out=[];if(!rid||!takeDate)return out;
+  const mine=ONCALL_DATA.filter(e=>e.resident_id===rid&&!(e.schedule_date===giveDate&&e.slot_key===giveSlot)&&!(e.schedule_date===takeDate&&e.slot_key===takeSlot));
+  const dates=mine.map(e=>e.schedule_date);
+  if(dates.indexOf(takeDate)>=0)out.push({type:"block",text:"Already on call on "+ocSwapDayText(takeDate)});
+  const leave=((LEAVE_DATA[rid]||{}).manual||[]).find(l=>l.approved&&l.from<=takeDate&&takeDate<=l.to);
+  if(leave)out.push({type:"block",text:"On approved leave "+fmtDate(leave.from)+" – "+fmtDate(leave.to)});
+  const b=oncallAddDays(takeDate,-1),a=oncallAddDays(takeDate,1);
+  if(dates.indexOf(b)>=0)out.push({type:"warn",text:"On call the day before as well ("+ocSwapDayText(b)+")"});
+  if(dates.indexOf(a)>=0)out.push({type:"warn",text:"On call the day after as well ("+ocSwapDayText(a)+")"});
+  if(isWeekendDate(takeDate)&&!ocIsDayCover(takeSlot)){
+    const wk=ocWeekendKey(takeDate),adj=[oncallAddDays(wk,-7),oncallAddDays(wk,7)];
+    if(mine.some(e=>isWeekendDate(e.schedule_date)&&!ocIsDayCover(e.slot_key)&&adj.indexOf(ocWeekendKey(e.schedule_date))>=0))out.push({type:"warn",text:"Two weekends in a row on call"});
+  }
+  const ent=ocSwapEntry(takeDate,takeSlot);
+  if(ent&&ocAY()===CURRENT_ACADEMIC_YEAR){
+    const ro=ocRotationOf(rid,ent.block_number);
+    if(ro.status==="away")out.push({type:"block",text:"Away in Block "+ent.block_number+" ("+ro.rots.join(" / ")+")"});
+    else if(ro.status==="own")out.push({type:"warn",text:"On "+ro.own.join(" / ")+" in Block "+ent.block_number+", which has its own on-call"});
+  }
+  return out;
+}
+function ocSwapAllIssues(s){
+  return{partner:ocSwapIssues(s.partner_id,s.from_date,s.from_slot,s.to_date,s.to_slot),
+         requester:s.kind==="swap"?ocSwapIssues(s.requester_id,s.to_date,s.to_slot,s.from_date,s.from_slot):[]};
+}
+async function ocSwapCall(fn,args,okMsg){
+  if(!(await sessionAlive()))return false;
+  const{error}=await sb.rpc(fn,args);
+  if(error){
+    showToast(/could not find the function|does not exist|schema cache/i.test(error.message)?"On-call swaps need supabase/add_oncall_swaps.sql to be run first. Nothing was changed.":error.message);
+    await loadOncallSwaps();return false;
+  }
+  showToast(okMsg,"success");
+  await loadOncallSwaps();
+  await loadOncallData();
+  return true;
+}
+function ocSwapIcon(d,w){const s=document.createElement("span");s.style.cssText="display:inline-flex;flex-shrink:0;";s.innerHTML='<svg width="'+(w||18)+'" height="'+(w||18)+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+d+"</svg>";return s;}
+const OCS_ICO={swap:'<path d="M7 7h13l-3.5-3.5M17 17H4l3.5 3.5"/>',cover:'<path d="M4 12h15l-5-5M19 12l-5 5"/>',ok:'<path d="M5 12.5l4.5 4.5L19 7.5"/>',warn:'<path d="M12 4l8.5 15h-17z"/><path d="M12 10v4M12 16.6v.4"/>',stop:'<circle cx="12" cy="12" r="9"/><path d="M6 6l12 12"/>'};
+function ocSwapLeaf(date){const p=ocSwapDay(date);return el("div",{cls:"ocs-leaf"+(p.we?" we":"")},el("span",null,p.dow.slice(0,3)),el("b",null,String(p.d)),el("span",null,p.mo));}
+function ocSwapShiftEl(date,slot){
+  return el("div",{cls:"ocs-shift"},ocSwapLeaf(date),
+    el("div",null,el("div",{cls:"ocs-slot"},ocSwapSlotText(slot)),el("div",{cls:"ocs-hrs"},oncallHoursLabel(slot,date))));
+}
+function ocSwapIssueList(lines,whoText){
+  if(!lines.length)return null;
+  return el("div",{cls:"ocs-issues"},...lines.map(l=>el("div",{cls:"ocs-issue "+l.type},ocSwapIcon(l.type==="block"?OCS_ICO.stop:OCS_ICO.warn,14),el("span",null,(whoText?whoText+": ":"")+l.text))));
+}
+// One request drawn as a ticket: who hands over what, who takes it, where it stands.
+function ocSwapTicket(s,opts){
+  opts=opts||{};
+  const st=ocSwapState(s),me=STATE.user.rid;
+  const A=anyResById(s.requester_id),B=anyResById(s.partner_id);
+  const nmA=s.requester_id===me?"You":ocSwapName(s.requester_id),nmB=s.partner_id===me?"You":ocSwapName(s.partner_id);
+  const chip={pending:["wait","Waiting for "+(s.partner_id===me?"your answer":ocSwapName(s.partner_id))],accepted:["wait","Accepted · waiting for approval"],
+    approved:["ok",s.direct?"Recorded":"Approved"],declined:["no","Declined"],rejected:["no","Not approved"],cancelled:["off","Withdrawn"],expired:["off","Expired"]}[st];
+  const who=(r,nm)=>el("div",{cls:"ocs-who"},nm,r?el("small",null,r.level):null);
+  const open=st==="pending"||st==="accepted";
+  const iss=open?ocSwapAllIssues(s):{partner:[],requester:[]};
+  const clean=open&&!iss.partner.length&&!iss.requester.length;
+  const settled=!open&&st!=="expired"&&s.decided_at;
+  return el("div",{cls:"ocs-ticket"+(opts.act?" act":"")},
+    el("div",{cls:"ocs-top"},
+      el("span",{cls:"ocs-kind"},ocSwapIcon(s.kind==="swap"?OCS_ICO.swap:OCS_ICO.cover,14),s.kind==="swap"?"Swap":"Cover"),
+      el("span",{cls:"ocs-when"},(s.direct?"Recorded ":"Asked ")+ocSwapStamp(s.created_at)),
+      el("span",{cls:"ocs-chip "+chip[0]},chip[1])),
+    el("div",{cls:"ocs-trade"},
+      el("div",{cls:"ocs-side"},who(A,nmA),el("div",{cls:"ocs-role"},"Hands over"),ocSwapShiftEl(s.from_date,s.from_slot)),
+      el("div",{cls:"ocs-arrow"},ocSwapIcon(s.kind==="swap"?OCS_ICO.swap:OCS_ICO.cover,22)),
+      s.kind==="swap"
+        ?el("div",{cls:"ocs-side"},who(B,nmB),el("div",{cls:"ocs-role"},"Hands over in return"),ocSwapShiftEl(s.to_date,s.to_slot))
+        :el("div",{cls:"ocs-side"},who(B,nmB),el("div",{cls:"ocs-role"},"Takes it over"),
+            el("div",{cls:"ocs-none"},"Nothing in return. "+nmB+(nmB==="You"?" count":" counts")+" one on-call more, "+nmA.replace(/^You$/,"you")+" one fewer."))),
+    open?ocSwapIssueList(iss.partner,nmB+" taking "+ocSwapDayText(s.from_date)):null,
+    open&&s.kind==="swap"?ocSwapIssueList(iss.requester,nmA+" taking "+ocSwapDayText(s.to_date)):null,
+    clean?el("div",{cls:"ocs-issues"},el("div",{cls:"ocs-issue fine"},ocSwapIcon(OCS_ICO.ok,14),el("span",null,"No clash found: no same-day or back-to-back on-call, no leave, no second weekend in a row."))):null,
+    s.reason?el("div",{cls:"ocs-reason"},el("b",null,"Reason"),s.reason):null,
+    settled?el("div",{cls:"ocs-meta"},(st==="approved"?(s.direct?"Recorded by ":"Approved by "):st==="rejected"?"Not approved by ":st==="cancelled"?"Withdrawn by ":"")+(st==="declined"?ocSwapName(s.partner_id)+" declined":ocSwapBy(s))+" · "+ocSwapStamp(s.decided_at||s.answered_at)+(s.decision_note?" · “"+s.decision_note+"”":"")):null,
+    opts.actions?el("div",{cls:"ocs-actions"},...opts.actions):null
+  );
+}
+// Requests the signed-in resident is part of and that are still moving. Top of My On-Calls.
+function renderSwapInbox(){
+  if(!ocSwapsOn()||!STATE.user.rid)return null;
+  const me=STATE.user.rid;
+  const incoming=ONCALL_SWAPS.filter(s=>s.partner_id===me&&ocSwapState(s)==="pending");
+  const moving=ONCALL_SWAPS.filter(s=>ocSwapIsOpen(s)&&(s.requester_id===me||s.partner_id===me)&&incoming.indexOf(s)<0);
+  if(!incoming.length&&!moving.length)return null;
+  return el("div",{cls:"ocs-inbox"},
+    incoming.length?el("div",{cls:"ocs-h"},"Needs your answer",el("span",null,String(incoming.length))):null,
+    ...incoming.map(s=>{
+      const stop=ocSwapIssues(me,s.from_date,s.from_slot,s.to_date,s.to_slot).some(l=>l.type==="block");
+      return ocSwapTicket(s,{act:true,actions:[
+        el("span",{cls:"ocs-hint"},stop?"You cannot take this on-call. Decline, or ask the chief resident.":"If you accept, it still needs approval before the schedule changes."),
+        el("button",{cls:"sbtn ghost",onClick:()=>ocSwapCall("oncall_swap_answer",{p_id:s.id,p_accept:false},"Declined. "+ocSwapName(s.requester_id)+" will see your answer.")},"Decline"),
+        el("button",Object.assign({cls:"sbtn primary",onClick:()=>ocSwapCall("oncall_swap_answer",{p_id:s.id,p_accept:true},"Accepted. It now waits for approval.")},stop?{disabled:true}:{}),"Accept")]});
+    }),
+    moving.length?el("div",{cls:"ocs-h"},"In progress",el("span",null,String(moving.length))):null,
+    ...moving.map(s=>ocSwapTicket(s,{actions:s.requester_id===me?[
+      el("span",{cls:"ocs-hint"},s.status==="pending"?"You stay on call on "+ocSwapDayText(s.from_date)+" until this is accepted and approved.":"You stay on call on "+ocSwapDayText(s.from_date)+" until this is approved."),
+      el("button",{cls:"sbtn ghost",onClick:()=>showConfirm("Withdraw this request? The schedule stays as it is.",()=>ocSwapCall("oncall_swap_cancel",{p_id:s.id},"Request withdrawn."),"Withdraw","warn")},"Withdraw")]:null}))
+  );
+}
+// The control on one row of My On-Calls.
+function ocSwapRowAction(e){
+  if(!ocSwapsOn()||!STATE.user.rid||STATE.user.rid!==e.resident_id)return null;
+  const open=ocSwapOpenFor(e.schedule_date,e.slot_key);
+  if(open)return el("span",{cls:"ocs-chip wait ocs-rowchip"},open.status==="pending"?"Swap asked":"Swap awaiting approval");
+  const mk=ocSwapMark(e);
+  const chip=mk?el("span",{cls:"ocs-chip ok ocs-rowchip",title:(mk.kind==="cover"?"You are covering this on-call":"You took this on-call in a swap")+" · approved "+ocSwapStamp(mk.decided_at)},
+    mk.kind==="cover"?"Covering for "+ocSwapName(mk.requester_id):"Swapped with "+ocSwapName(mk.requester_id===e.resident_id?mk.partner_id:mk.requester_id)):null;
+  if(e.schedule_date<=ocSwapToday()||e.is_extra||!e.published)return chip;
+  return el("span",{st:{display:"inline-flex",alignItems:"center",gap:"8px",flexWrap:"wrap",justifyContent:"flex-end"}},chip,
+    el("button",{cls:"sbtn ghost ocs-ask",onClick:()=>ocSwapOpen(e)},ocSwapIcon(OCS_ICO.swap,14),"Swap or cover"));
+}
+function ocSwapOpen(e){_ocSwapReason="";set({ocSwap:{staff:false,rid:e.resident_id,date:e.schedule_date,slot:e.slot_key,kind:"swap",partner:null,toKey:null,anyLevel:false}});}
+function ocSwapOpenStaff(){_ocSwapReason="";set({ocSwap:{staff:true,rid:null,date:null,slot:null,kind:"swap",partner:null,toKey:null,anyLevel:false}});}
+function ocSwapShiftsOf(rid,staff){
+  const t=ocSwapToday();
+  return ONCALL_DATA.filter(e=>e.resident_id===rid&&!e.is_extra&&(staff||(e.published&&e.schedule_date>t))).sort((a,b)=>a.schedule_date.localeCompare(b.schedule_date)||a.slot_key.localeCompare(b.slot_key));
+}
+// The request form. A resident opens it from one of their own on-calls; staff open it empty from
+// the Swaps tab to record a swap that needs no request.
+function renderOncallSwapModal(){
+  const m=STATE.ocSwap;if(!m)return null;
+  const close=()=>set({ocSwap:null});
+  const up=p=>set({ocSwap:Object.assign({},m,p)});
+  const A=m.rid?anyResById(m.rid):null;
+  const nmA=m.staff?(A?dname(A.name):"The resident"):"You";
+  const cands=A?sortByLevel(RESIDENTS.filter(r=>r.id!==A.id&&(m.anyLevel||ocSwapGroup(r)===ocSwapGroup(A)))):[];
+  const B=m.partner?anyResById(m.partner):null;
+  const toParts=m.kind==="swap"&&m.toKey?m.toKey.split("|"):[null,null];
+  const hasShift=!!(m.rid&&m.date&&m.slot);
+  // what the colleague would be taking on
+  const issB=B&&hasShift?ocSwapIssues(B.id,m.date,m.slot,toParts[0],toParts[1]):[];
+  const issA=hasShift&&toParts[0]?ocSwapIssues(m.rid,toParts[0],toParts[1],m.date,m.slot):[];
+  const blocked=!m.staff&&issB.concat(issA).some(l=>l.type==="block");
+  const ready=hasShift&&B&&(m.kind==="cover"||toParts[0])&&!blocked;
+  async function send(){
+    const btn=document.getElementById("ocs_send");if(btn){btn.disabled=true;btn.textContent=m.staff?"Recording…":"Sending…";}
+    const ok=m.staff
+      ?await ocSwapCall("oncall_swap_record",{p_kind:m.kind,p_requester:m.rid,p_from_date:m.date,p_from_slot:m.slot,p_partner:m.partner,p_to_date:toParts[0],p_to_slot:toParts[1],p_reason:_ocSwapReason,p_any_level:!!m.anyLevel},"Recorded. The schedule is updated.")
+      :await ocSwapCall("oncall_swap_request",{p_kind:m.kind,p_from_date:m.date,p_from_slot:m.slot,p_partner:m.partner,p_to_date:toParts[0],p_to_slot:toParts[1],p_reason:_ocSwapReason},"Request sent to "+ocSwapName(m.partner)+".");
+    if(ok)set({ocSwap:null});
+    else if(btn){btn.disabled=false;btn.textContent=m.staff?"Record it":"Send request";}
+  }
+  const label=t=>el("div",{cls:"ocs-label"},t);
+  const sel=(value,opts,onPick,ph)=>{
+    const s=el("select",{cls:"input",onChange:ev=>onPick(ev.target.value)},el("option",{value:""},ph),...opts.map(o=>el("option",Object.assign({value:String(o.v)},o.off?{disabled:true}:{}),o.t)));
+    s.value=value==null?"":String(value);return s;
+  };
+  const seg=(k,title,sub)=>el("button",{type:"button",cls:"ocs-seg"+(m.kind===k?" on":""),onClick:()=>up({kind:k,toKey:null})},
+    el("span",{cls:"t"},ocSwapIcon(OCS_ICO[k],16),title),el("span",{cls:"s"},sub));
+  const staffShifts=m.staff&&A?ocSwapShiftsOf(A.id,true):[];
+  const theirShifts=B&&m.kind==="swap"?ocSwapShiftsOf(B.id,m.staff):[];
+  const reason=el("textarea",{cls:"input",id:"ocs_reason",rows:"2",placeholder:m.staff?"Why, and who agreed it (optional)":"A line for your colleague and the chief resident (optional)",onInput:ev=>{_ocSwapReason=ev.target.value;}});
+  reason.value=_ocSwapReason;
+  return el("div",{cls:"modal-overlay",onClick:e=>{if(e.target===e.currentTarget)close();}},
+    el("div",{cls:"modal-card ocs-modal",st:{width:"620px",maxWidth:"100%"}},
+      el("div",{cls:"modal-header"},
+        el("h3",{cls:"modal-title"},m.staff?"Record a swap or cover":"Swap or cover an on-call"),
+        el("button",{cls:"modal-close",onClick:close},"×")),
+      m.staff?el("p",{cls:"ocs-lead"},"For a swap agreed by phone, or one that already happened. It goes straight onto the schedule and into the record, under your name."):null,
+      m.staff?el("div",{cls:"ocs-two"},
+        el("div",null,label("Resident handing over"),sel(m.rid,sortByLevel(RESIDENTS).map(r=>({v:r.id,t:dname(r.name)+" ("+r.level+")"})),v=>up({rid:v?parseInt(v,10):null,date:null,slot:null,partner:null,toKey:null}),"Choose a resident")),
+        el("div",null,label("Their on-call"),sel(m.date?m.date+"|"+m.slot:"",staffShifts.map(e=>({v:e.schedule_date+"|"+e.slot_key,t:ocSwapDayText(e.schedule_date)+" · "+ocSwapSlotText(e.slot_key)})),v=>{const p=v?v.split("|"):[null,null];up({date:p[0],slot:p[1],toKey:null});},A?(staffShifts.length?"Choose the on-call":"No on-calls this year"):"Choose the resident first")))
+      :el("div",{cls:"ocs-mine"},el("div",{cls:"ocs-role"},"Your on-call"),ocSwapShiftEl(m.date,m.slot)),
+      label(m.staff?"What was agreed":"What are you asking for"),
+      el("div",{cls:"ocs-segs"},
+        seg("swap","Swap",m.staff?"Each takes the other's on-call.":"You take one of theirs in return."),
+        seg("cover","Cover",m.staff?"The colleague takes it, nothing in return.":"They take it, nothing in return. They count one more, you one fewer.")),
+      label(m.staff?"Colleague taking it":"Which colleague"),
+      sel(m.partner,cands.map(r=>{
+        const stop=hasShift&&!m.staff&&m.kind==="cover"&&ocSwapIssues(r.id,m.date,m.slot,null,null).some(l=>l.type==="block");
+        const n=m.kind==="swap"?ocSwapShiftsOf(r.id,m.staff).length:null;
+        const none=m.kind==="swap"&&!n;
+        return{v:r.id,off:stop||none,t:dname(r.name)+" ("+r.level+")"+(stop?" · not free that day":none?" · no on-calls to offer":n!=null?" · "+n+" on-call"+(n===1?"":"s"):"")};
+      }),v=>up({partner:v?parseInt(v,10):null,toKey:null}),A?"Choose a colleague":"Choose the resident first"),
+      A&&!m.staff?el("div",{cls:"ocs-fine"},ocSwapGroup(A)==="senior"?"Seniors swap with seniors: the list shows R3 and R4.":"Juniors swap with juniors: the list shows R1 and R2."):null,
+      m.staff&&A?el("label",{cls:"ocs-check"},(()=>{const c=el("input",{type:"checkbox",onChange:ev=>up({anyLevel:ev.target.checked,partner:null,toKey:null})});c.checked=!!m.anyLevel;return c;})(),"List every level (a senior covering a junior on-call, or the reverse)"):null,
+      B&&m.kind==="swap"?label((m.staff?nmA:"You")+" in return "+(m.staff?"takes":"take")+" which of "+dname(B.name)+"'s on-calls"):null,
+      B&&m.kind==="swap"?(theirShifts.length?el("div",{cls:"ocs-picks"},...theirShifts.map(e=>{
+        const key=e.schedule_date+"|"+e.slot_key;
+        const is=ocSwapIssues(m.rid,e.schedule_date,e.slot_key,m.date,m.slot);
+        const busy=!!ocSwapOpenFor(e.schedule_date,e.slot_key);
+        const stop=busy||(!m.staff&&is.some(l=>l.type==="block"));
+        return el("button",Object.assign({type:"button",cls:"ocs-pick"+(m.toKey===key?" on":"")+(stop?" off":""),onClick:()=>{if(!stop)up({toKey:key});}},stop?{"aria-disabled":"true"}:{}),
+          ocSwapLeaf(e.schedule_date),
+          el("span",{cls:"mid"},el("span",{cls:"ocs-slot"},ocSwapSlotText(e.slot_key)),el("span",{cls:"ocs-hrs"},oncallHoursLabel(e.slot_key,e.schedule_date))),
+          busy?el("span",{cls:"ocs-tag block"},"Already in a request"):is.length?el("span",{cls:"ocs-tag "+(is.some(l=>l.type==="block")?"block":"warn"),title:is.map(l=>l.text).join("\n")},is[0].text+(is.length>1?" +"+(is.length-1):"")):null);
+      })):el("div",{cls:"ocs-fine"},dname(B.name)+" has no upcoming on-calls to swap. Ask for a cover instead.")):null,
+      B&&hasShift?el("div",{cls:"ocs-checkbox"},
+        el("div",{cls:"ocs-role"},"Check"),
+        issB.length||issA.length?null:el("div",{cls:"ocs-issue fine"},ocSwapIcon(OCS_ICO.ok,14),el("span",null,m.kind==="swap"&&!toParts[0]?dname(B.name)+" is free on "+ocSwapDayText(m.date)+". Now choose the on-call to take in return.":m.staff?"No clash found.":"No clash found for either of you.")),
+        ocSwapIssueList(issB,dname(B.name)+" taking "+ocSwapDayText(m.date)),
+        toParts[0]?ocSwapIssueList(issA,nmA+" taking "+ocSwapDayText(toParts[0])):null):null,
+      label("Reason"),reason,
+      el("div",{cls:"ocs-steps"},m.staff
+        ?"Recorded straight away. Both residents see it on their own page."
+        :"1. Your colleague accepts or declines.  2. The chief resident or program director approves.  3. Only then does the schedule change. Until then the on-call is yours."),
+      el("div",{cls:"modal-footer"},
+        el("button",{cls:"sbtn",onClick:close},"Cancel"),
+        el("button",Object.assign({cls:"sbtn primary",id:"ocs_send",onClick:send},ready?{}:{disabled:true}),m.staff?"Record it":"Send request"))
+    )
+  );
+}
+// The Swaps tab: the approval queue and the full record for whoever edits the schedule; a
+// resident sees the requests they are part of.
+function renderSwapsTab(){
+  const u=STATE.user,ed=isOncallEditor(),me=u.rid;
+  if(!ONCALL_SWAPS_OK)return el("p",{cls:"sh"},"On-call swaps are not switched on yet.");
+  if(ocAY()!==CURRENT_ACADEMIC_YEAR)return el("p",{cls:"sh"},"Swaps are kept for the current academic year. Switch the year above to "+ocAYLabel(CURRENT_ACADEMIC_YEAR)+" to see them.");
+  const queue=ed?ONCALL_SWAPS.filter(s=>ocSwapState(s)==="accepted"):[];
+  const asked=ed?ONCALL_SWAPS.filter(s=>ocSwapState(s)==="pending"):[];
+  const settled=ONCALL_SWAPS.filter(s=>!ocSwapIsOpen(s));
+  const rej=STATE.ocSwapRej;
+  function approve(s){
+    const iss=ocSwapAllIssues(s),n=iss.partner.length+iss.requester.length;
+    showConfirm("Approve this "+s.kind+"? The published schedule changes straight away"+(n?", with the "+n+" point"+(n===1?"":"s")+" flagged on the request left standing":"")+".",
+      ()=>ocSwapCall("oncall_swap_decide",{p_id:s.id,p_approve:true,p_note:null},"Approved. The schedule is updated."),"Approve","success");
+  }
+  function queueActions(s){
+    if(rej===s.id){
+      const note=el("input",{cls:"input",id:"ocs_note_"+s.id,type:"text",placeholder:"A line for the two residents (optional)",st:{flex:"1",minWidth:"180px"}});
+      return[note,
+        el("button",{cls:"sbtn",onClick:()=>set({ocSwapRej:null})},"Back"),
+        el("button",{cls:"sbtn danger",onClick:async()=>{const v=(document.getElementById("ocs_note_"+s.id)||{}).value||"";STATE.ocSwapRej=null;await ocSwapCall("oncall_swap_decide",{p_id:s.id,p_approve:false,p_note:v},"Not approved. The schedule stays as it is.");}},"Do not approve")];
+    }
+    return[el("span",{cls:"ocs-hint"},"Both residents agreed. The schedule changes when you approve."),
+      el("button",{cls:"sbtn ghost",onClick:()=>set({ocSwapRej:s.id})},"Do not approve"),
+      el("button",{cls:"sbtn primary",onClick:()=>approve(s)},"Approve")];
+  }
+  // Covers move the count; swaps do not. Who is up and who is down this year.
+  const tally={};
+  ONCALL_SWAPS.filter(s=>s.status==="approved"&&s.kind==="cover").forEach(s=>{
+    (tally[s.partner_id]=tally[s.partner_id]||{g:0,r:0}).g++;
+    (tally[s.requester_id]=tally[s.requester_id]||{g:0,r:0}).r++;
+  });
+  const tallyRows=Object.keys(tally).map(id=>({res:anyResById(parseInt(id,10)),g:tally[id].g,r:tally[id].r})).filter(x=>x.res).sort((a,b)=>(b.g-b.r)-(a.g-a.r)||a.res.name.localeCompare(b.res.name));
+  const outcome=s=>{const st=ocSwapState(s);const c={approved:["ok",s.direct?"Recorded":"Approved"],declined:["no","Declined"],rejected:["no","Not approved"],cancelled:["off","Withdrawn"],expired:["off","Expired"]}[st];return el("span",{cls:"ocs-chip "+c[0],st:{marginLeft:"0"}},c[1]);};
+  const shiftCell=(rid,date,slot)=>el("td",null,el("div",{cls:"n"},rid===me?"You":ocSwapName(rid)),el("div",{cls:"d"},ocSwapDayText(date)+" · "+ocSwapSlotText(slot)));
+  const log=settled.length?el("div",{cls:"ocs-logwrap"},el("table",{cls:"ocs-log"},
+    el("thead",null,el("tr",null,...["Date","Type","Handed over","Taken by","Outcome","By"].map(h=>el("th",null,h)))),
+    el("tbody",null,...settled.map(s=>el("tr",null,
+      el("td",{cls:"d",st:{whiteSpace:"nowrap"}},ocSwapStamp(s.created_at)),
+      el("td",null,el("span",{cls:"ocs-kind"},ocSwapIcon(s.kind==="swap"?OCS_ICO.swap:OCS_ICO.cover,13),s.kind==="swap"?"Swap":"Cover")),
+      shiftCell(s.requester_id,s.from_date,s.from_slot),
+      s.kind==="swap"?el("td",null,el("div",{cls:"n"},s.partner_id===me?"You":ocSwapName(s.partner_id)),el("div",{cls:"d"},"gave "+ocSwapDayText(s.to_date)+" · "+ocSwapSlotText(s.to_slot)))
+                     :el("td",null,el("div",{cls:"n"},s.partner_id===me?"You":ocSwapName(s.partner_id)),el("div",{cls:"d"},"nothing in return")),
+      el("td",null,outcome(s)),
+      el("td",{cls:"d"},ocSwapState(s)==="expired"?"No answer in time":ocSwapState(s)==="declined"?ocSwapName(s.partner_id):ocSwapBy(s),s.decision_note?el("div",{cls:"q"},"“"+s.decision_note+"”"):null,s.reason?el("div",{cls:"q"},"Reason: "+s.reason):null)
+    ))))):null;
+  return el("div",{cls:"ocs-tab"},
+    el("div",{cls:"ocs-head"},
+      el("p",null,ed
+        ?"Residents ask each other to swap or cover an on-call. Once the colleague accepts, it comes here. The schedule changes only when you approve."
+        :"Your swap and cover requests. To ask for one, open My On-Calls and choose Swap or cover beside the on-call."),
+      ed&&canEditOncall()?el("button",{cls:"sbtn ghost",onClick:ocSwapOpenStaff},"Record a swap"):null),
+    ed?el("div",{cls:"ocs-h"},"Waiting for approval",el("span",null,String(queue.length))):null,
+    ed&&!queue.length?el("p",{cls:"ocs-empty"},"Nothing is waiting for approval."):null,
+    ...queue.map(s=>ocSwapTicket(s,{act:true,actions:queueActions(s)})),
+    ed&&asked.length?el("div",{cls:"ocs-h"},"Waiting for the colleague to answer",el("span",null,String(asked.length))):null,
+    ...asked.map(s=>ocSwapTicket(s,{})),
+    !ed?(renderSwapInbox()||el("p",{cls:"ocs-empty"},"You have no request in progress.")):null,
+    ed&&tallyRows.length?el("div",{cls:"ocs-h"},"Covers this year",el("span",null,String(tallyRows.length))):null,
+    ed&&tallyRows.length?el("div",{cls:"ocs-tally"},...tallyRows.map(x=>{const net=x.g-x.r;return el("div",{cls:"row"},
+      el("span",{cls:"n"},dname(x.res.name),el("small",null,x.res.level)),
+      el("span",{cls:"c"},"covered others "+x.g),el("span",{cls:"c"},"was covered "+x.r),
+      el("span",{cls:"net "+(net>0?"up":net<0?"down":"")},(net>0?"+":"")+net+" on-call"+(Math.abs(net)===1?"":"s")));})):null,
+    el("div",{cls:"ocs-h"},ed?"Record":"Settled",el("span",null,String(settled.length))),
+    log||el("p",{cls:"ocs-empty"},ed?"No swap or cover has been settled this year.":"Nothing settled yet.")
+  );
+}
+function ocSwapTabCount(){
+  if(!ocSwapsOn())return 0;
+  const me=STATE.user.rid;
+  return ONCALL_SWAPS.filter(s=>{const st=ocSwapState(s);return(isOncallEditor()&&st==="accepted")||(me&&s.partner_id===me&&st==="pending");}).length;
+}
+function ocSwapHomeAlert(){
+  if(!ONCALL_SWAPS_OK||!STATE.user)return null;
+  const me=STATE.user.rid;
+  const inc=me?ONCALL_SWAPS.filter(s=>s.partner_id===me&&ocSwapState(s)==="pending"):[];
+  const q=isOncallEditor()?ONCALL_SWAPS.filter(s=>ocSwapState(s)==="accepted"):[];
+  if(!inc.length&&!q.length)return null;
+  const lines=[];
+  if(inc.length===1)lines.push(ocSwapName(inc[0].requester_id)+" asks you to "+(inc[0].kind==="swap"?"swap on-calls":"cover an on-call")+": "+ocSwapDayText(inc[0].from_date)+". Open to accept or decline.");
+  else if(inc.length)lines.push(inc.length+" swap requests are waiting for your answer.");
+  if(q.length)lines.push(q.length+" on-call "+(q.length===1?"swap is":"swaps are")+" waiting for approval.");
+  return el("div",{cls:"alert-yellow",st:{cursor:"pointer",marginTop:"16px"},onClick:()=>set({mod:"oncall",oncallTab:inc.length&&!q.length?"mine":"swaps"})},
+    el("div",{st:{fontWeight:"700",marginBottom:"2px"}},"On-call swaps"),
+    ...lines.map(t=>el("div",{st:{fontSize:".82rem",marginTop:"2px"}},t)));
+}
 function renderOncall(){
   const u=STATE.user;
   const blk=STATE.oncallBlock||CURRENT_PERIOD;
@@ -19580,6 +20036,17 @@ function renderOncall(){
         badge.dataset.ico="\u2691";
         cell.appendChild(badge);
       }
+      // A shift that reached this resident through an approved swap or cover. Drawn for the
+      // people who can read the request: the two residents and whoever edits the schedule.
+      const swp=ocSwapsOn()?ocSwapMark(entry):null;
+      if(swp){
+        const sbd=document.createElement("span");
+        sbd.className="oc-swap-badge";
+        sbd.dataset.ico="\u21c4";
+        sbd.textContent=swp.kind==="cover"?"Cover":"Swap";
+        sbd.title=(swp.kind==="cover"?"Covering for "+ocSwapName(swp.requester_id):"Swapped with "+ocSwapName(swp.requester_id===entry.resident_id?swp.partner_id:swp.requester_id))+" \u00b7 "+(swp.direct?"recorded by ":"approved by ")+ocSwapBy(swp)+", "+ocSwapStamp(swp.decided_at);
+        cell.appendChild(sbd);
+      }
     }
     return cell;
   }
@@ -19695,7 +20162,8 @@ function renderOncall(){
           el("div",{st:{fontWeight:"600",fontSize:".86rem"}},label),
           el("div",{st:{fontSize:".76rem",color:"rgba(31,26,18,.42)"}},hrs)
         ),
-        e.is_extra?el("span",{st:{fontSize:".7rem",background:"#fde8e8",color:"#b91c1c",border:"1px solid #fca5a5",borderRadius:"6px",padding:"2px 8px",whiteSpace:"nowrap"}},"Extra Penalty \u2691"):null
+        e.is_extra?el("span",{st:{fontSize:".7rem",background:"#fde8e8",color:"#b91c1c",border:"1px solid #fca5a5",borderRadius:"6px",padding:"2px 8px",whiteSpace:"nowrap"}},"Extra Penalty \u2691"):null,
+        ocSwapRowAction(e)
       );
     }
     // A mentor: one card per mentee with every published on-call of the block on screen, past
@@ -19722,6 +20190,7 @@ function renderOncall(){
     const myLess=ocLessFor(null,u.rid).slice().sort((a,b)=>a.block_number-b.block_number);
     const myExtra=ocExtraDueFor(null,u.rid).slice().sort((a,b)=>a.block_number-b.block_number);
     return el("div",null,
+      renderSwapInbox(),
       myExtra.length?el("div",{cls:"alert-red",st:{marginBottom:"16px"}},
         el("div",{st:{fontWeight:"700",marginBottom:myExtra.length>1?"4px":"0"}},(myExtra.length===1?"One extra on-call in Block "+myExtra[0].block_number:"One extra on-call in "+myExtra.length+" blocks")+" \u2691"),
         ...(myExtra.length===1
@@ -20053,8 +20522,8 @@ function renderOncall(){
       {years:ocYears(),pastNote:ocIsPast()&&!(ocPast()&&ocPast().data)?("Loading "+ocAYLabel(ocAY())+"\u2026"):null}),
     renderBlockPills(blk,n=>set({oncallBlock:n,oncallTab:tab}),{st:{marginBottom:"20px"},cur:ocAY()===CURRENT_ACADEMIC_YEAR,inactiveBg:"#F6EFE2"}),
     el("div",{cls:"oc-tabs",st:{display:"flex",borderBottom:"1px solid rgba(31,26,18,.1)",marginBottom:"24px"}},
-      ...["schedule","mine","prefs","stats"].map(t=>{const lbs={schedule:"Schedule",mine:(u.role==="consultant"?"My Mentees' On-Calls":"My On-Calls"),prefs:"Preferences",stats:"Statistics"};const active=tab===t;return el("div",{cls:"oc-tab",st:{padding:"10px 20px",fontSize:".84rem",fontWeight:active?"600":"500",color:active?"#c96a4a":"rgba(31,26,18,.45)",cursor:"pointer",borderBottom:"2px solid "+(active?"#c96a4a":"transparent"),marginBottom:"-1px",transition:"all .15s"},onClick:()=>set({oncallTab:t})},lbs[t]);})),
-    tab==="schedule"?renderScheduleTab():tab==="mine"?renderMineTab():tab==="prefs"?renderPrefsTab():renderStatsTab()
+      ...["schedule","mine","prefs","stats"].concat(ONCALL_SWAPS_OK&&(u.rid||isOncallEditor())?["swaps"]:[]).map(t=>{const lbs={schedule:"Schedule",mine:(u.role==="consultant"?"My Mentees' On-Calls":"My On-Calls"),prefs:"Preferences",stats:"Statistics",swaps:"Swaps"+(ocSwapTabCount()?" \u00b7 "+ocSwapTabCount():"")};const active=tab===t;return el("div",{cls:"oc-tab",st:{padding:"10px 20px",fontSize:".84rem",fontWeight:active?"600":"500",color:active?"#c96a4a":"rgba(31,26,18,.45)",cursor:"pointer",borderBottom:"2px solid "+(active?"#c96a4a":"transparent"),marginBottom:"-1px",transition:"all .15s"},onClick:()=>set({oncallTab:t})},lbs[t]);})),
+    tab==="schedule"?renderScheduleTab():tab==="mine"?renderMineTab():tab==="prefs"?renderPrefsTab():tab==="swaps"?renderSwapsTab():renderStatsTab()
   );
 }
 // ─── MAIN RENDER ─────────────────────────────────────────────────────────────
@@ -21587,6 +22056,7 @@ function render(){
   if(STATE.oncallEditDate)app.appendChild(renderOncallEditModal());
   if(STATE.oncallColsOpen){const _occ=renderOncallColsModal();if(_occ)app.appendChild(_occ);}
   if(STATE.oncallLessOpen){const _ocl=renderOncallLessModal();if(_ocl)app.appendChild(_ocl);}
+  if(STATE.ocSwap){const _ocs=renderOncallSwapModal();if(_ocs)app.appendChild(_ocs);}
   if(STATE.showPromoModal&&isPD())app.appendChild(renderPromoModal());
   if(STATE.showBroadcast)(isPD()||STATE.user?.role==="chief")&&app.appendChild(renderBroadcastModal());
   if(STATE.ataOpen){const _ata=renderAtaModal();if(_ata)app.appendChild(_ata);}
@@ -22627,6 +23097,7 @@ function rsFormLine(rid){
         loadOncallPrefs();
         loadOncallPrefsStatus();
         loadOncallLess();
+        loadOncallSwaps();
         loadBestResident();
         loadLeavePlan();
         loadGimPrefs();
