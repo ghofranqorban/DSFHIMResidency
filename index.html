@@ -22252,46 +22252,69 @@ function renderCalModal(){
 // Settings) confirms IRB approval, submission or publication, the database writes the Scholar record
 // (research_projects) for every author on the team -- see supabase/add_research_module.sql. Who sees a
 // project is decided by the database; this page shows whatever it returns.
-const RS_STEPS_DEFAULT=[{k:"lit",l:"Literature review"},{k:"irb",l:"IRB approved"},{k:"data",l:"Data collection"},
-  {k:"stats",l:"Statistical analysis"},{k:"draft",l:"Manuscript written"},{k:"sub",l:"Submitted to journal"},{k:"pub",l:"Published"}];
+const RS_STEPS_DEFAULT=[{k:"topic",l:"Topic selection"},{k:"proposal",l:"Proposal writing"},{k:"prop_ok",l:"Proposal approved by committee"},
+  {k:"irb_sub",l:"IRB submitted"},{k:"irb",l:"IRB approved"},{k:"data",l:"Data collection"},{k:"stats",l:"Data analysis"},
+  {k:"draft",l:"Manuscript writing"},{k:"sub",l:"Submitted to a journal"},{k:"done",l:"Completed"},{k:"pub",l:"Published"}];
 // The three steps that move the Scholar KPI. Their keys are fixed in the database rules.
 const RS_KPI={irb:"IRB approval",sub:"submission",pub:"publication"};
 const RS_TYPES=["Retrospective cohort","Prospective cohort","Cross-sectional","Case-control","Case report","Case series","Clinical audit","Quality improvement","Systematic review","Randomised trial","Other"];
 const RS_ROLES=["Lead","Data","Analysis","Writing","Review"];
 const RS_STALE_DAYS=60;
+// Progress updates (research_progress): the stage in hand and its date, obstacles, and what the group
+// needs from the committee. The lists are edited in Settings; these are only the starting values.
+const RS_GROUPS_DEFAULT=["Endocrine","Pulmonology","Nephrology","Gastroenterology · Group 1","Gastroenterology · Group 2","Cardiology · Group 1","Cardiology · Group 2"];
+const RS_OBST_DEFAULT=["IRB / ethics delay","Data access or collection","Statistics / analysis","Supervisor availability","Time / clinical workload","Writing / language","Other"];
+const RS_NEEDS_DEFAULT=["Meeting with the committee","Statistician consultation","Help with the methodology","Writing or editing support","Help finding a journal","Funding or resources","Other"];
+const RS_URG=[["low","Low"],["medium","Medium"],["high","High"]];
+let RS_PROGRESS=[],RS_PROG_OK=false; // false until supabase/add_research_progress.sql has been run
+let _rsProg=null;      // the progress update being written
+let _rsHist=null;      // the project whose earlier updates are open
+// Resources (research_resources + the research-resources bucket): guides and course material.
+const RS_RES_BUCKET="research-resources",RS_RES_MAX=25*1024*1024;
+let RS_RES=[],RS_RES_OK=false,_rsRes=null; // _rsRes: the resource being added {title,note,link,file}
 let RS_FOR=null; // the account the rows below were read for
 let RS_STATE="idle",RS_ERR="",RS_STUDIES=[],RS_MEMBERS=[],RS_STEPROWS=[];
-let RS_CAN={manager:false,confirmer:false,seesAll:false},RS_CFG={steps:RS_STEPS_DEFAULT,confirmers:[],form_url:""},RS_PROFILES=null;
+let RS_CAN={manager:false,confirmer:false,seesAll:false},RS_CFG={steps:RS_STEPS_DEFAULT,confirmers:[],form_url:"",groups:RS_GROUPS_DEFAULT,obstacles:RS_OBST_DEFAULT,needs:RS_NEEDS_DEFAULT},RS_PROFILES=null;
 let RS_INTEREST=[];   // answers to the committee's Google Form (research_interest), as far as this account may read them
 let _rsDraft=null;     // the project being added or edited
 let _rsStep=null;      // the open step panel: {study,key,date,url,note}
 let _rsNow=null;       // the Now line being edited: {study,text}
 let _rsCfgDraft=null;  // Settings draft
+function rsList(v,def){
+  const a=Array.isArray(v)?v.map(x=>String(x==null?"":x).trim().slice(0,60)).filter(Boolean):[];
+  return a.length?[...new Set(a)]:def.slice();
+}
 function rsCfgFrom(v){
   const o=(v&&typeof v==="object")?v:{};
   let steps=Array.isArray(o.steps)?o.steps.filter(s=>s&&typeof s.k==="string"&&typeof s.l==="string"&&s.l.trim()).map(s=>({k:s.k,l:s.l.trim().slice(0,40)})):[];
   // The three KPI steps must exist; a saved list without them is not usable.
   if(!steps.length||Object.keys(RS_KPI).some(k=>!steps.some(s=>s.k===k)))steps=RS_STEPS_DEFAULT.map(s=>({k:s.k,l:s.l}));
   return{steps,confirmers:Array.isArray(o.confirmers)?o.confirmers.filter(x=>typeof x==="string"):[],
-    form_url:(typeof o.form_url==="string"&&/^https?:\/\//i.test(o.form_url.trim()))?o.form_url.trim():""};
+    form_url:(typeof o.form_url==="string"&&/^https?:\/\//i.test(o.form_url.trim()))?o.form_url.trim():"",
+    groups:rsList(o.groups,RS_GROUPS_DEFAULT),obstacles:rsList(o.obstacles,RS_OBST_DEFAULT),needs:rsList(o.needs,RS_NEEDS_DEFAULT)};
 }
 async function loadResearch(quiet){
   if(RS_STATE==="loading")return;
   if(!quiet)RS_STATE="loading";
   const forId=STATE.user&&STATE.user.profileId;
-  const[st,mb,sp,mg,cf,cfg,sa,ri]=await Promise.all([
+  const[st,mb,sp,mg,cf,cfg,sa,ri,pg,rr]=await Promise.all([
     fetchAllRows(()=>sb.from("research_studies").select("*").order("id",{ascending:true})),
     fetchAllRows(()=>sb.from("research_study_members").select("*").order("id",{ascending:true})),
     fetchAllRows(()=>sb.from("research_study_steps").select("*").order("id",{ascending:true})),
     sb.rpc("is_research_manager"),sb.rpc("can_confirm_research"),
     sb.from("portal_settings").select("*").eq("key","research").maybeSingle(),
     sb.rpc("research_sees_all"),
-    fetchAllRows(()=>sb.from("research_interest").select("*").order("id",{ascending:true}))]);
+    fetchAllRows(()=>sb.from("research_interest").select("*").order("id",{ascending:true})),
+    fetchAllRows(()=>sb.from("research_progress").select("*").order("id",{ascending:true})),
+    fetchAllRows(()=>sb.from("research_resources").select("*").order("id",{ascending:true}))]);
   const err=st.error||mb.error||sp.error;
   if(err){RS_STATE="error";RS_ERR=err.message||String(err);render();return;}
   RS_STUDIES=st.data||[];RS_MEMBERS=mb.data||[];RS_STEPROWS=sp.data||[];
   RS_CAN={manager:mg.data===true,confirmer:cf.data===true,seesAll:sa.data===true};
   RS_INTEREST=ri.error?[]:(ri.data||[]);
+  // No table yet: the module works as before and simply shows no progress updates.
+  RS_PROG_OK=!pg.error;RS_PROGRESS=pg.error?[]:(pg.data||[]);
+  RS_RES_OK=!rr.error;RS_RES=rr.error?[]:(rr.data||[]);
   RS_CFG=rsCfgFrom(cfg&&cfg.data?cfg.data.value:null);
   RS_FOR=forId;RS_STATE="ready";RS_ERR="";render();
 }
@@ -22300,11 +22323,31 @@ function rsMembers(sid){return RS_MEMBERS.filter(m=>m.study_id===sid).sort((a,b)
 function rsStepRow(sid,k){return RS_STEPROWS.find(r=>r.study_id===sid&&r.step_key===k)||null;}
 function rsDone(sid,k){const r=rsStepRow(sid,k);return!!(r&&r.state==="done");}
 function rsPublished(s){return rsDone(s.id,"pub");}
-// One letter per step: d done, w reported and waiting, x not needed, n in hand now, - not yet.
+// The latest progress update of a project, and all of them newest first.
+function rsProg(sid){let b=null;RS_PROGRESS.forEach(p=>{if(p.study_id===sid&&(!b||p.id>b.id))b=p;});return b;}
+function rsProgAll(sid){return RS_PROGRESS.filter(p=>p.study_id===sid).sort((a,b)=>b.id-a.id);}
+function rsLive(s){return s.status==="active"&&!rsPublished(s);}
+function rsOverdue(s){const p=rsProg(s.id);return!!(p&&p.stage_due&&rsLive(s)&&String(p.stage_due).slice(0,10)<rsToday());}
+function rsLate(iso){return Math.max(0,Math.round((Date.parse(rsToday())-Date.parse(String(iso).slice(0,10)))/864e5));}
+function rsHasObst(s){const p=rsProg(s.id);return!!(p&&p.has_obstacle&&rsLive(s));}
+function rsNeeds(s){const p=rsProg(s.id);return!!(p&&p.needs_help&&rsLive(s));}
+// Any member of the team, and whoever runs the projects (PD, 9 Dec 2026). The database decides the same way.
+function rsCanProgress(s){return RS_PROG_OK&&(RS_CAN.manager||rsIsMember(s,STATE.user&&STATE.user.rid));}
+// One letter per step: d done, w reported and waiting, x not needed, n in hand now, - not yet,
+// p behind the team according to the progress update, u a KPI step behind the team but never confirmed.
 function rsCode(s){
-  const out=rsSteps().map(d=>{const r=rsStepRow(s.id,d.k);return!r?"-":r.state==="done"?"d":r.state==="reported"?"w":"x";});
+  const steps=rsSteps();
+  const out=steps.map(d=>{const r=rsStepRow(s.id,d.k);return!r?"-":r.state==="done"?"d":r.state==="reported"?"w":"x";});
+  const p=rsProg(s.id),j=p&&p.stage_key?steps.findIndex(d=>d.k===p.stage_key):-1;
+  if(rsLive(s)&&j>=0){
+    // The progress update names the stage in hand. What comes before it is behind the team, but a KPI
+    // step among them still has to be reported and confirmed: the update alone never moves the KPI.
+    for(let i=0;i<j;i++)if(out[i]==="-")out[i]=RS_KPI[steps[i].k]?"u":"p";
+    if(out[j]==="-")out[j]="n";
+    return out;
+  }
   // A step waiting for confirmation is the one in hand; nothing after it is marked as started.
-  if(s.status==="active"&&!rsPublished(s)&&out.indexOf("w")<0){const i=out.indexOf("-");if(i>=0)out[i]="n";}
+  if(rsLive(s)&&out.indexOf("w")<0){const i=out.indexOf("-");if(i>=0)out[i]="n";}
   return out;
 }
 function rsWaiting(s){return rsSteps().filter(d=>RS_KPI[d.k]&&(rsStepRow(s.id,d.k)||{}).state==="reported");}
@@ -22329,7 +22372,7 @@ function rsSupervisor(s){
   const c=s.supervisor_consultant_id?CONSULTANTS.find(x=>x.id==s.supervisor_consultant_id):null;
   return c?c.name:(s.supervisor_name||"");
 }
-function rsMeta(s){return[s.specialty,s.study_type,rsSupervisor(s)?"supervised by "+rsSupervisor(s):null].filter(Boolean).join(" · ");}
+function rsMeta(s){const g=s.group_name||"";return[g,g&&s.specialty&&g.toLowerCase().indexOf(String(s.specialty).toLowerCase())>=0?null:s.specialty,s.study_type,rsSupervisor(s)?"supervised by "+rsSupervisor(s):null].filter(Boolean).join(" · ");}
 function rsSeesAll(){
   const r=STATE.user&&effectiveRole(STATE.user.role);
   // Consultants land on the list too: it holds only what they supervise or mentor.
@@ -22361,6 +22404,38 @@ function rsInjectCss(){
   ".rs-dot.w{border:2px solid #A47A28;background:#F3E7C9}.rs-dot.w:after{content:'';width:6px;height:6px;border-radius:50%;background:#8a6414}"+
   ".rs-dot.x{border:none;background:#FEFBF3}.rs-dot.x:after{content:'';width:9px;height:2px;border-radius:1px;background:#8b8171}"+
   ".rs-dot svg{display:block}"+
+  ".rs-dot.p{background:#8fbfa6;border-color:#8fbfa6}.rs-dot.u{border:2px dashed #A47A28;background:#FEFBF3}"+
+  ".rs-track .c.lkp .ln:before{background:#8fbfa6}"+
+  ".rs-pg{display:grid;grid-template-columns:104px minmax(0,1fr);gap:9px 14px;margin-top:16px;padding-top:15px;border-top:1px solid rgba(31,26,18,.08);font-size:.78rem;color:#443C2F;align-items:baseline}"+
+  ".rs-pg em{font-style:normal;font-size:.62rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#6E6455}"+
+  ".rs-pg .v{display:flex;gap:6px 8px;flex-wrap:wrap;align-items:center;min-width:0}.rs-pg .v b{font-weight:600;color:#1F1A12}"+
+  ".rs-pg .q{flex-basis:100%;font-size:.76rem;color:#443C2F;line-height:1.5}"+
+  ".rs-pg .by{grid-column:2;display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-size:.7rem;color:#6E6455}"+
+  ".rs-chip.hi{background:#9d2f17;color:#FEFBF3}"+
+  ".rs-hist{grid-column:1/-1;margin:2px 0 0}.rs-hist div{display:grid;grid-template-columns:104px minmax(0,1fr);gap:14px;padding:7px 0;border-top:1px solid rgba(31,26,18,.06);font-size:.74rem;color:#443C2F;line-height:1.5}"+
+  ".rs-hist div b{font-weight:600;color:#5C5345;font-size:.7rem}"+
+  ".rs-pf{display:grid;grid-template-columns:minmax(0,1fr) 220px;gap:10px 16px;margin-bottom:14px}"+
+  ".rs-q{padding:13px 0 12px;border-top:1px solid rgba(31,26,18,.1)}"+
+  ".rs-q .hd{display:flex;gap:14px;align-items:center;flex-wrap:wrap;font-size:.84rem;font-weight:600;color:#1F1A12}"+
+  ".rs-q .io-seg{background:#FEFBF3}.rs-q .io-seg span{padding:5px 16px;font-size:.74rem}"+
+  ".rs-cks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 20px;margin:12px 0 10px}"+
+  ".rs-panel .rs-cks label{display:flex;gap:8px;align-items:center;margin:0;font-size:.8rem;font-weight:500;letter-spacing:0;text-transform:none;color:#1F1A12;cursor:pointer}"+
+  ".rs-cks input{width:auto;margin:0;padding:0;flex:none}"+
+  ".rs-star{display:inline-block;vertical-align:-1px;margin-left:5px}"+
+  ".pg-wrap{overflow-x:auto;margin:0 0 8px}.pg-t{border-collapse:collapse;width:100%;min-width:860px}"+
+  ".pg-t th{background:transparent;text-align:left;font-size:.6rem;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:#5C5345;padding:8px 14px 8px 0;border-bottom:1px solid rgba(31,26,18,.16);white-space:nowrap}"+
+  ".pg-t td{padding:13px 14px 13px 0;border-bottom:1px solid rgba(31,26,18,.07);font-size:.8rem;color:#1F1A12;vertical-align:top;line-height:1.45}"+
+  ".pg-t tr.row{cursor:pointer}.pg-t tr.row:hover td{background:#FAF6EC}"+
+  ".pg-t td.g b{display:block;font-weight:600}.pg-t td small{display:block;font-size:.7rem;color:#5C5345;margin-top:2px}"+
+  ".pg-t td.none{color:#6E6455}.pg-t td .rs-chip{margin:0 4px 4px 0}"+
+  ".pg-bar{display:flex;gap:2px;margin-top:6px;width:132px}.pg-bar i{display:block;height:4px;flex:1;border-radius:2px;background:rgba(31,26,18,.12)}.pg-bar i.on{background:#26523A}.pg-bar i.now{background:#c96a4a}"+
+  ".rs-lrow{display:grid;grid-template-columns:minmax(0,1fr) 24px 40px 58px;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid rgba(31,26,18,.08);max-width:560px}"+
+  ".rs-lrow input{font-size:.84rem;padding:7px 10px}"+
+  ".rs-rrow{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px 22px;align-items:center;padding:18px 0;border-top:1px solid rgba(31,26,18,.1)}"+
+  ".rs-rrow .t{font-family:'Playfair Display',serif;font-size:1.2rem;line-height:1.25;color:#1F1A12}"+
+  ".rs-rrow .n{font-size:.8rem;color:#443C2F;line-height:1.55;margin-top:4px;max-width:640px}.rs-rrow .m{font-size:.7rem;color:#6E6455;margin-top:6px}"+
+  ".rs-form input[type=file]{padding:6px 0;border:none;background:transparent;font-size:.78rem}"+
+  ".rs-one{display:flex;gap:12px;align-items:center;padding:10px 14px;border-radius:12px;background:#F6EFE2;margin:8px 0 0;font-size:.78rem;color:#1F1A12}"+
   ".rs-chip{display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;font-size:.66rem;font-weight:700;white-space:nowrap}"+
   ".rs-chip.gold{background:rgba(164,122,40,.16);color:#6a4c10}.rs-chip.red{background:rgba(181,60,30,.1);color:#9d2f17}.rs-chip.sage{background:rgba(127,184,156,.2);color:#26523A}.rs-chip.ink{background:rgba(31,26,18,.07);color:#443C2F}"+
   ".rs-sheet{display:grid;grid-template-columns:minmax(0,1fr) 210px;gap:10px 40px;padding:26px 0 24px;border-top:1px solid rgba(31,26,18,.1)}"+
@@ -22396,6 +22471,7 @@ function rsInjectCss(){
   ".rs-form .g{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px;margin-bottom:18px}.rs-form .g .full{grid-column:1/-1}"+
   ".rs-form h4{margin:0 0 8px;font-size:.62rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#5C5345}"+
   ".rs-trow{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) auto auto auto;gap:12px;align-items:center;padding:7px 0;border-bottom:1px solid rgba(31,26,18,.08);font-size:.84rem}"+
+  ".rs-trow.t6{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) auto auto auto auto}"+
   ".rs-trow b{font-weight:600}.rs-trow b i{font-style:normal;font-size:.64rem;color:#5C5345;margin-left:6px;font-weight:700}"+
   ".rs-trow .ck{display:inline-flex;align-items:center;gap:5px;font-size:.72rem;color:#443C2F;white-space:nowrap;cursor:pointer;margin:0;text-transform:none;letter-spacing:0;font-weight:500}"+
   ".rs-trow .ck input{width:auto;margin:0;padding:0}"+
@@ -22458,11 +22534,12 @@ function rsInjectCss(){
   "@media (max-width:760px){.rs-sheet{grid-template-columns:1fr}.rs-figs{grid-template-columns:repeat(2,1fr)}.rs-figs>div{padding-left:0;border-left:none}"+
   ".rs-track{grid-template-columns:1fr!important}.rs-track .c{display:grid;grid-template-columns:24px minmax(0,1fr) auto;align-items:center;padding:6px 0;border-bottom:1px solid rgba(31,26,18,.05)}"+
   ".rs-track .c .ln:before{display:none}.rs-track .nm{margin-top:0;font-size:.8rem}.rs-track .dt{margin-top:0;font-size:.72rem;padding-right:0;text-align:right}"+
-  ".rs-panel .f{grid-template-columns:1fr}.rs-form .g{grid-template-columns:1fr}.rs-trow{grid-template-columns:1fr 1fr;gap:6px 12px}.rs-trow b{grid-column:1/-1}.rs-det{grid-template-columns:1fr}.rs-ul{grid-template-columns:1fr}.io-row{grid-template-columns:1fr 1fr}.io-lv{grid-template-columns:1fr}.io-chs{grid-template-columns:1fr}}";
+  ".rs-panel .f{grid-template-columns:1fr}.rs-rrow{grid-template-columns:1fr}.rs-pf{grid-template-columns:1fr}.rs-cks{grid-template-columns:1fr}.rs-pg,.rs-hist div{grid-template-columns:1fr;gap:4px}.rs-pg .by{grid-column:1}.rs-form .g{grid-template-columns:1fr}.rs-trow{grid-template-columns:1fr 1fr;gap:6px 12px}.rs-trow b{grid-column:1/-1}.rs-det{grid-template-columns:1fr}.rs-ul{grid-template-columns:1fr}.io-row{grid-template-columns:1fr 1fr}.io-lv{grid-template-columns:1fr}.io-chs{grid-template-columns:1fr}}";
   document.head.appendChild(s);
 }
 function rsCheck(){const w=document.createElement("span");w.innerHTML='<svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="#FEFBF3" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="2.2 6.4 4.9 9 9.8 3.4"/></svg>';return w.firstChild;}
-function rsDot(c){const d=el("span",{cls:"rs-dot "+(c==="-"?"":c)});if(c==="d")d.appendChild(rsCheck());return d;}
+function rsDot(c){const d=el("span",{cls:"rs-dot "+(c==="-"?"":c)});if(c==="d"||c==="p")d.appendChild(rsCheck());return d;}
+function rsStar(){const w=document.createElement("span");w.innerHTML='<svg class="rs-star" width="11" height="11" viewBox="0 0 24 24" fill="#A47A28" aria-label="Experienced in research"><title>Experienced in research</title><path d="M12 2.6l2.9 6 6.5.9-4.7 4.6 1.1 6.5L12 17.5l-5.8 3.1 1.1-6.5L2.6 9.5l6.5-.9z"/></svg>';return w.firstChild;}
 function rsHeader(title,sub,btn){
   return el("div",{cls:"rs-top"},
     el("div",null,el("div",{cls:"rs-lbl"},"Research"),el("h1",{cls:"rs-h1"},title),sub?el("div",{cls:"rs-sub"},sub):null),
@@ -22470,27 +22547,37 @@ function rsHeader(title,sub,btn){
 }
 function rsTabs(tabs,cur){
   return el("div",{st:{display:"flex",gap:"2px",borderBottom:"1px solid rgba(31,26,18,.1)",marginBottom:"22px",flexWrap:"wrap"}},
-    ...tabs.map(([k,l])=>el("span",{cls:"tab"+(cur===k?" on":""),onClick:()=>{_rsDraft=null;_rsStep=null;_rsNow=null;set({rsTab:k});}},l)));
+    ...tabs.map(([k,l])=>el("span",{cls:"tab"+(cur===k?" on":""),onClick:()=>{_rsDraft=null;_rsStep=null;_rsNow=null;_rsProg=null;_rsHist=null;_rsRes=null;set({rsTab:k});}},l)));
 }
 function renderResearch(){
   rsInjectCss();
   // Another account signed in on this page: what was read for the last one must not be shown.
-  if(RS_STATE==="ready"&&RS_FOR!==STATE.user.profileId){RS_STATE="idle";RS_STUDIES=[];RS_MEMBERS=[];RS_STEPROWS=[];RS_CAN={manager:false,confirmer:false,seesAll:false};RS_INTEREST=[];_rsDraft=null;_rsStep=null;_rsNow=null;_rsCfgDraft=null;RS_PROFILES=null;}
+  if(RS_STATE==="ready"&&RS_FOR!==STATE.user.profileId){RS_STATE="idle";RS_STUDIES=[];RS_MEMBERS=[];RS_STEPROWS=[];RS_CAN={manager:false,confirmer:false,seesAll:false};RS_INTEREST=[];RS_PROGRESS=[];RS_PROG_OK=false;RS_RES=[];RS_RES_OK=false;_rsRes=null;_rsDraft=null;_rsStep=null;_rsNow=null;_rsProg=null;_rsHist=null;_rsCfgDraft=null;RS_PROFILES=null;}
   if(RS_STATE==="idle")loadResearch();
   if(RS_STATE==="idle"||RS_STATE==="loading")return el("div",{cls:"content"},rsHeader("Research",""),el("div",{cls:"sh",st:{padding:"40px 0"}},"Loading…"));
   if(RS_STATE==="error")return el("div",{cls:"content"},rsHeader("Research",""),
     el("p",{cls:"alert-yellow"},"The research tables are not there yet. Run supabase/add_research_module.sql in the Supabase SQL Editor, then reload."),
     el("div",{st:{fontSize:".72rem",color:"#6E6455"}},RS_ERR));
   const u=STATE.user,all=rsSeesAll(),isPd=u.role==="pd";
-  if(!all)return rsMinePage(false);
+  // Shown once there is something on the shelf; whoever runs the projects sees it empty, to fill it.
+  const shelf=RS_RES_OK&&(RS_RES.length>0||RS_CAN.manager);
+  if(!all){
+    if(!shelf)return rsMinePage(false);
+    const t2=[["mine","My projects"],["resources","Resources"]];
+    return STATE.rsTab==="resources"?rsResourcesPage(t2):rsMinePage(t2);
+  }
   const tabs=[["projects",u.rid?"All projects":"Projects"]];
+  if(RS_PROG_OK&&RS_STUDIES.length)tabs.push(["progress","Progress"]);
   if(RS_CAN.manager||RS_CAN.confirmer)tabs.push(["interest","Residents and interests"]);
   if(u.rid)tabs.push(["mine","My projects"]);
+  if(shelf)tabs.push(["resources","Resources"]);
   if(isPd)tabs.push(["settings","Settings"]);
   let tab=STATE.rsTab||"projects";if(!tabs.some(t=>t[0]===tab))tab="projects";
   if(tab==="mine")return rsMinePage(tabs);
   if(tab==="settings")return rsSettingsPage(tabs);
   if(tab==="interest")return rsInterestPage(tabs);
+  if(tab==="progress")return rsProgressPage(tabs);
+  if(tab==="resources")return rsResourcesPage(tabs);
   return rsProjectsPage(tabs);
 }
 // ── All projects ───────────────────────────────────────────────────────────────────────────────────
@@ -22500,10 +22587,12 @@ function rsProjectsPage(tabs){
   const onIds=new Set();live.forEach(s=>rsMembers(s.id).forEach(m=>onIds.add(m.resident_id)));
   const roster=RESIDENTS.length;
   const f=STATE.rsFilter||"all";
-  let list=f==="confirm"?wait:f==="stale"?stale:f==="published"?pub:RS_STUDIES.slice();
+  const needs=RS_STUDIES.filter(rsNeeds),obst=RS_STUDIES.filter(rsHasObst),late=RS_STUDIES.filter(rsOverdue);
+  const one=STATE.rsOne!=null?RS_STUDIES.find(s=>s.id===STATE.rsOne):null;
+  let list=one?[one]:f==="confirm"?wait:f==="stale"?stale:f==="published"?pub:f==="needs"?needs:f==="obst"?obst:f==="late"?late:RS_STUDIES.slice();
   // Newest first, with published work after everything still moving.
   list=list.slice().sort((a,b)=>(rsPublished(a)?1:0)-(rsPublished(b)?1:0)||b.id-a.id);
-  const pill=(k,l,n)=>el("span",{cls:"pill"+(f===k?" on":""),onClick:()=>set({rsFilter:k})},l+(n!=null?" ("+n+")":""));
+  const pill=(k,l,n)=>el("span",{cls:"pill"+(f===k&&!one?" on":""),onClick:()=>set({rsFilter:k,rsOne:null})},l+(n!=null?" ("+n+")":""));
   const lead=RS_CAN.manager?"Open a project, put residents on it and follow its steps.":(RS_CAN.seesAll?"Every project the Research Committee runs, who is on it and how far it has gone.":"The projects you supervise or mentor, who is on each and how far it has gone.");
   return el("div",{cls:"content"},
     rsHeader("Research projects",lead,RS_CAN.manager&&!_rsDraft?el("button",{cls:"rs-btn",onClick:()=>rsOpenEditor(null)},"New project"):null),
@@ -22513,7 +22602,9 @@ function rsProjectsPage(tabs){
       el("div",null,el("b",null,String(onIds.size)),el("span",null,"of "+roster+" residents are on a project")),
       el("div",{cls:wait.length?"gold":""},el("b",null,String(wait.length)),el("span",null,wait.length===1?"project with a step waiting for confirmation":"projects with a step waiting for confirmation")),
       el("div",{cls:stale.length?"warn":""},el("b",null,String(stale.length)),el("span",null,(stale.length===1?"project":"projects")+" with no update for "+RS_STALE_DAYS+" days or more"))),
-    el("div",{cls:"rs-pills"},pill("all","All",RS_STUDIES.length),pill("confirm","To confirm",wait.length),pill("stale","No recent update",stale.length),pill("published","Published",pub.length)),
+    el("div",{cls:"rs-pills"},pill("all","All",RS_STUDIES.length),pill("confirm","To confirm",wait.length),pill("stale","No recent update",stale.length),pill("published","Published",pub.length),
+      RS_PROG_OK?[pill("needs","Needs the committee",needs.length),pill("obst","Has obstacles",obst.length),pill("late","Past its date",late.length)]:null),
+    one?el("div",{cls:"rs-one"},el("span",{st:{flex:"1"}},"Showing one project."),el("button",{cls:"rs-lnk",onClick:()=>set({rsOne:null})},"Show all projects")):null,
     _rsDraft&&_rsDraft.id==null?rsEditor():null,
     list.length?list.map(s=>rsSheet(s,false)):
       el("div",{cls:"rs-empty"},RS_STUDIES.length?"Nothing in this list.":(RS_CAN.manager?"No projects yet. Use New project to open the first one and put residents on it.":"No projects to show yet.")));
@@ -22521,16 +22612,18 @@ function rsProjectsPage(tabs){
 // ── One project ────────────────────────────────────────────────────────────────────────────────────
 function rsSheet(s,mine){
   if(_rsDraft&&_rsDraft.id===s.id)return rsEditor();
-  const steps=rsSteps(),code=rsCode(s),touch=rsCanTouch(s),wait=rsWaiting(s),stale=rsStale(s),pub=rsPublished(s);
+  const steps=rsSteps(),code=rsCode(s),touch=rsCanTouch(s),wait=rsWaiting(s),stale=rsStale(s),pub=rsPublished(s),pg=rsProg(s.id);
   const track=el("div",{cls:"rs-track",st:{gridTemplateColumns:"repeat("+steps.length+",minmax(0,1fr))"}},...steps.map((d,i)=>{
     const c=code[i],r=rsStepRow(s.id,d.k),nx=code[i+1];
-    const lk=(c==="d"||c==="x")&&(nx==="d"||nx==="x");
-    const dt=c==="d"?rsDate(r.done_on):c==="w"?"Reported "+rsDate(r.done_on||r.reported_at):c==="n"?"In hand":c==="x"?"Not needed":"";
+    const past=x=>x==="d"||x==="x"||x==="p"||x==="u";
+    const lk=(c==="d"||c==="x")&&(nx==="d"||nx==="x"),lkp=!lk&&past(c)&&(past(nx)||nx==="n"||nx==="w");
+    const due=c==="n"&&pg&&pg.stage_key===d.k&&pg.stage_due?pg.stage_due:null;
+    const dt=c==="d"?rsDate(r.done_on):c==="w"?"Reported "+rsDate(r.done_on||r.reported_at):c==="n"?(due?"Finish by "+rsDate(due):"In hand"):c==="x"?"Not needed":c==="u"?"Not confirmed":"";
     const sel=_rsStep&&_rsStep.study===s.id&&_rsStep.key===d.k;
-    return el("div",{cls:"c"+(lk?" lk":"")+(c==="-"||c==="x"?" todo":"")+(RS_KPI[d.k]?" kpi":"")+(touch?" act":"")+(sel?" sel":""),
+    return el("div",{cls:"c"+(lk?" lk":"")+(lkp?" lkp":"")+(c==="-"||c==="x"?" todo":"")+(RS_KPI[d.k]?" kpi":"")+(touch?" act":"")+(sel?" sel":""),
       title:touch?"Open this step":d.l,onClick:touch?()=>rsOpenStep(s,d.k):null},
-      el("div",{cls:"ln"},rsDot(c)),el("div",{cls:"nm"},d.l),el("div",{cls:"dt "+(c==="w"?"w":c==="n"?"n":"")},dt));}));
-  const inHand=steps[code.indexOf("n")];
+      el("div",{cls:"ln"},rsDot(c)),el("div",{cls:"nm"},d.l),el("div",{cls:"dt "+(c==="w"||c==="u"?"w":c==="n"?"n":"")},dt));}));
+  const inHand=steps[code.indexOf("n")],unconf=steps[code.indexOf("u")];
   const nowText=s.now_note||(pub?"Published"+(s.journal?", "+s.journal:""):s.status==="closed"?"Closed":inHand?inHand.l+" in hand":"");
   const editingNow=_rsNow&&_rsNow.study===s.id,panelOpen=!!(_rsStep&&_rsStep.study===s.id);
   const nowLine=el("div",{cls:"rs-next"},el("em",null,"Now"),
@@ -22542,22 +22635,197 @@ function rsSheet(s,mine){
        s.status==="closed"&&!pub?el("span",{cls:"rs-chip ink"},"Closed"):null,
        wait.length&&RS_CAN.confirmer&&!panelOpen?el("button",{cls:"rs-btn sm",onClick:()=>rsOpenStep(s,wait[0].k)},"Confirm "+RS_KPI[wait[0].k]):null,
        wait.length&&!RS_CAN.confirmer?el("span",{cls:"rs-chip gold"},"Waiting for confirmation"):null,
-       !wait.length&&touch&&!RS_CAN.confirmer&&inHand&&!panelOpen?el("button",{cls:"rs-btn ghost sm",onClick:()=>rsOpenStep(s,inHand.k)},"Report a step"):null,
+       !wait.length&&touch&&!RS_CAN.confirmer&&unconf&&!panelOpen?el("button",{cls:"rs-btn ghost sm",onClick:()=>rsOpenStep(s,unconf.k)},"Report "+RS_KPI[unconf.k]):null,
+       !wait.length&&touch&&!RS_CAN.confirmer&&inHand&&!unconf&&!panelOpen?el("button",{cls:"rs-btn ghost sm",onClick:()=>rsOpenStep(s,inHand.k)},"Report a step"):null,
        RS_CAN.manager&&!mine?el("button",{cls:"rs-lnk",onClick:()=>rsOpenEditor(s)},"Edit project"):null]);
   const team=rsMembers(s.id);
   return el("div",{cls:"rs-sheet"},
     el("div",null,el("div",{cls:"ttl"},s.title),el("div",{cls:"meta"},rsMeta(s)||" "),track,
-      _rsStep&&_rsStep.study===s.id?rsStepPanel(s):null,nowLine),
+      _rsStep&&_rsStep.study===s.id?rsStepPanel(s):null,nowLine,
+      RS_PROG_OK?(_rsProg&&_rsProg.study===s.id?rsProgForm(s):rsProgBlock(s)):null),
     el("div",{cls:"rs-team"},el("h4",null,"Team"),
       team.length?team.map(m=>{const r=resById(m.resident_id);
-        return el("div",{cls:"who"},el("b",null,r?dname(r.name):"Resident",r&&r.level?el("i",null,r.level):null),el("span",null,(m.is_lead&&m.role!=="Lead"?"Lead · ":"")+m.role+(m.is_author?"":" · not an author")));}):
+        return el("div",{cls:"who"},el("b",null,r?dname(r.name):"Resident",r&&r.level?el("i",null,r.level):null,m.senior?rsStar():null),el("span",null,(m.is_lead&&m.role!=="Lead"?"Lead · ":"")+m.role+(m.is_author?"":" · not an author")));}):
         el("div",{st:{fontSize:".76rem",color:"#5C5345"}},"Nobody assigned yet.")));
 }
 function rsOpenStep(s,k){
   const r=rsStepRow(s.id,k);
   if(_rsStep&&_rsStep.study===s.id&&_rsStep.key===k){_rsStep=null;render();return;}
   _rsStep={study:s.id,key:k,date:(r&&r.done_on)||rsToday(),url:(r&&r.evidence_url)||"",note:(r&&r.note)||""};
-  _rsNow=null;render();
+  _rsNow=null;_rsProg=null;render();
+}
+// ── Progress updates ───────────────────────────────────────────────────────────────────────────────
+function rsUrgChip(u){const l=(RS_URG.find(x=>x[0]===u)||[])[1];return l?el("span",{cls:"rs-chip "+(u==="high"?"hi":u==="medium"?"gold":"ink")},l+" urgency"):null;}
+function rsProgBlock(s){
+  const p=rsProg(s.id),can=rsCanProgress(s)&&rsLive(s),all=rsProgAll(s.id);
+  if(!p)return!can?null:el("div",{cls:"rs-pg"},el("em",null,"Progress"),
+    el("div",{cls:"v"},el("span",null,"No progress update yet."),el("button",{cls:"rs-btn ghost sm",onClick:()=>rsOpenProg(s)},"Add a progress update")));
+  const stage=rsSteps().find(d=>d.k===p.stage_key),late=rsOverdue(s);
+  const chips=a=>(a||[]).map(t=>el("span",{cls:"rs-chip ink"},t));
+  const open=_rsHist===s.id;
+  return el("div",{cls:"rs-pg"},
+    el("em",null,"Stage"),el("div",{cls:"v"},el("b",null,stage?stage.l:"Not set"),
+      p.stage_due?el("span",null,"expected to finish by "+rsDate(p.stage_due)):null,
+      late?el("span",{cls:"rs-chip red"},"Past its date by "+rsLate(p.stage_due)+(rsLate(p.stage_due)===1?" day":" days")):null),
+    el("em",null,"Obstacles"),el("div",{cls:"v"},p.has_obstacle?[chips(p.obstacle_types),p.obstacle_note?el("div",{cls:"q"},p.obstacle_note):null]:el("span",null,"None reported")),
+    el("em",null,"Needs"),el("div",{cls:"v"},p.needs_help?[chips(p.need_types),rsUrgChip(p.urgency)]:el("span",null,"Nothing asked of the committee")),
+    el("div",{cls:"by"},el("span",null,"Updated "+rsDate(p.created_at)+(p.created_name?" by "+p.created_name:"")),
+      can?el("button",{cls:"rs-lnk",onClick:()=>rsOpenProg(s)},"Update progress"):null,
+      all.length>1?el("button",{cls:"rs-lnk",onClick:()=>{_rsHist=open?null:s.id;render();}},open?"Hide earlier updates":"Earlier updates ("+(all.length-1)+")"):null),
+    open?el("div",{cls:"rs-hist"},all.slice(1).map(h=>{const st=rsSteps().find(d=>d.k===h.stage_key);
+      return el("div",null,el("b",null,rsDate(h.created_at)),el("span",null,[st?st.l:"Stage not set",h.stage_due?"finish by "+rsDate(h.stage_due):null,
+        h.has_obstacle?"Obstacles: "+(h.obstacle_types||[]).join(", ")+(h.obstacle_note?" ("+h.obstacle_note+")":""):"No obstacles",
+        h.needs_help?"Asked for: "+(h.need_types||[]).join(", ")+(h.urgency?", "+h.urgency+" urgency":""):null,
+        h.created_name?"by "+h.created_name:null].filter(Boolean).join(" · ")));})):null);
+}
+function rsOpenProg(s){
+  const p=rsProg(s.id),code=rsCode(s),steps=rsSteps();
+  const now=steps[code.indexOf("n")]||steps[code.indexOf("w")]||steps[0];
+  _rsProg={study:s.id,stage_key:(p&&steps.some(d=>d.k===p.stage_key)?p.stage_key:now.k),stage_due:(p&&p.stage_due)||"",
+    has_obstacle:!!(p&&p.has_obstacle),obstacle_types:p&&p.has_obstacle?(p.obstacle_types||[]).slice():[],obstacle_note:(p&&p.has_obstacle&&p.obstacle_note)||"",
+    needs_help:!!(p&&p.needs_help),need_types:p&&p.needs_help?(p.need_types||[]).slice():[],urgency:(p&&p.needs_help&&p.urgency)||""};
+  _rsStep=null;_rsNow=null;render();
+}
+function rsProgForm(s){
+  const d=_rsProg,steps=rsSteps();
+  const seg=(k)=>el("span",{cls:"io-seg"},el("span",{cls:d[k]?"":"on",onClick:()=>{d[k]=false;render();}},"No"),el("span",{cls:d[k]?"on":"",onClick:()=>{d[k]=true;render();}},"Yes"));
+  // An option taken out of Settings after it was ticked stays visible so it can be unticked.
+  const cks=(k,opts)=>el("div",{cls:"rs-cks"},[...new Set(opts.concat(d[k]))].map(o=>el("label",null,
+    el("input",{type:"checkbox",checked:d[k].includes(o),onChange:e=>{if(e.target.checked){if(!d[k].includes(o))d[k].push(o);}else d[k]=d[k].filter(x=>x!==o);}}),o)));
+  return el("div",{cls:"rs-panel"},el("h5",null,"Progress update"),
+    el("p",null,"Where the group stands today. Each update is kept with its date, so the committee can follow the project month by month. It does not change the Scholar KPI."),
+    el("div",{cls:"rs-pf"},
+      el("div",null,el("label",null,"Current stage"),el("select",{st:{fontSize:".82rem",padding:"7px 10px"},onChange:e=>{d.stage_key=e.target.value;}},steps.map(x=>el("option",{value:x.k,selected:d.stage_key===x.k},x.l)))),
+      el("div",null,el("label",null,"Expected date to finish this stage"),el("input",{type:"date",value:d.stage_due||"",onInput:e=>{d.stage_due=e.target.value;}}))),
+    el("div",{cls:"rs-q"},el("div",{cls:"hd"},el("span",{st:{flex:"1",minWidth:"200px"}},"Are there obstacles?"),seg("has_obstacle")),
+      d.has_obstacle?[cks("obstacle_types",RS_CFG.obstacles),
+        el("label",null,"Short description"),el("input",{type:"text",maxlength:"300",value:d.obstacle_note,placeholder:"What is in the way, in a sentence",onInput:e=>{d.obstacle_note=e.target.value;}})]:null),
+    el("div",{cls:"rs-q"},el("div",{cls:"hd"},el("span",{st:{flex:"1",minWidth:"200px"}},"Does the group need something from the Research Committee?"),seg("needs_help")),
+      d.needs_help?[cks("need_types",RS_CFG.needs),
+        el("div",{cls:"hd",st:{fontWeight:"500",fontSize:".8rem"}},el("span",null,"Urgency"),
+          el("span",{cls:"io-seg"},RS_URG.map(u=>el("span",{cls:d.urgency===u[0]?"on":"",onClick:()=>{d.urgency=u[0];render();}},u[1]))))]:null),
+    el("div",{cls:"act",st:{paddingTop:"4px"}},
+      el("button",{cls:"rs-btn sm",disabled:!!STATE.rsSaving,onClick:()=>rsSaveProg(s)},STATE.rsSaving?"Saving…":"Save update"),
+      el("button",{cls:"rs-lnk",onClick:()=>{_rsProg=null;render();}},"Cancel")));
+}
+async function rsSaveProg(s){
+  const d=_rsProg;if(!d||STATE.rsSaving)return;
+  if(!d.stage_key){showToast("Choose the current stage.","error");return;}
+  if(d.has_obstacle&&!d.obstacle_types.length){showToast("Tick at least one kind of obstacle, or answer No.","error");return;}
+  if(d.needs_help&&!d.need_types.length){showToast("Tick what the group needs, or answer No.","error");return;}
+  if(d.needs_help&&!d.urgency){showToast("Choose how urgent it is.","error");return;}
+  const row={study_id:s.id,stage_key:d.stage_key,stage_due:d.stage_due||null,
+    has_obstacle:!!d.has_obstacle,obstacle_types:d.has_obstacle?d.obstacle_types.slice():[],obstacle_note:d.has_obstacle?(String(d.obstacle_note||"").trim()||null):null,
+    needs_help:!!d.needs_help,need_types:d.needs_help?d.need_types.slice():[],urgency:d.needs_help?d.urgency:null,
+    created_by:STATE.user.profileId,created_name:STATE.user.name||null};
+  STATE.rsSaving=true;render();
+  const{data,error}=await sb.from("research_progress").insert(row).select().single();
+  STATE.rsSaving=false;
+  if(error){showToast("Could not save the update: "+error.message,"error");render();return;}
+  RS_PROGRESS.push(data);_rsProg=null;
+  const i=RS_STUDIES.findIndex(x=>x.id===s.id);if(i>=0)RS_STUDIES[i].updated_at=new Date().toISOString();
+  showToast("Progress update saved.","success");render();
+}
+// ── Resources ──────────────────────────────────────────────────────────────────────────────────────
+function rsResourcesPage(tabs){
+  const can=RS_CAN.manager,d=_rsRes;
+  const list=RS_RES.slice().sort((a,b)=>(a.sort_order||0)-(b.sort_order||0)||a.id-b.id);
+  return el("div",{cls:"content"},
+    rsHeader("Research resources","Guides and course material from the Research Committee.",can&&!d?el("button",{cls:"rs-btn",onClick:()=>{_rsRes={title:"",note:"",link:"",file:null};render();}},"Add a resource"):null),
+    tabs&&tabs.length>1?rsTabs(tabs,"resources"):null,
+    d?el("div",{cls:"rs-form"},el("h3",null,"New resource"),
+      el("div",{cls:"g"},
+        el("div",{cls:"full"},el("label",null,"Title"),el("input",{type:"text",maxlength:"120",value:d.title,placeholder:"e.g. Research Starter Kit",onInput:e=>{d.title=e.target.value;}})),
+        el("div",{cls:"full"},el("label",null,"What it is, in a sentence (optional)"),el("input",{type:"text",maxlength:"300",value:d.note,onInput:e=>{d.note=e.target.value;}})),
+        el("div",null,el("label",null,"File (PDF or document, up to 25 MB)"),el("input",{type:"file",accept:".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.png,.jpg,.jpeg",onChange:e=>{d.file=e.target.files[0]||null;}}),
+          d.file?el("div",{st:{fontSize:".72rem",color:"#5C5345"}},"Chosen: "+d.file.name):null),
+        el("div",null,el("label",null,"Or a link"),el("input",{type:"text",value:d.link,placeholder:"https://",onInput:e=>{d.link=e.target.value;}}))),
+      el("div",{cls:"act"},
+        el("button",{cls:"rs-btn",disabled:!!STATE.rsSaving,onClick:rsSaveResource},STATE.rsSaving?"Saving…":"Add to the shelf"),
+        el("button",{cls:"rs-btn ghost",onClick:()=>{_rsRes=null;render();}},"Cancel"))):null,
+    list.length?list.map(r=>el("div",{cls:"rs-rrow"},
+      el("div",null,el("div",{cls:"t"},r.title),r.note?el("div",{cls:"n"},r.note):null,
+        el("div",{cls:"m"},(r.file_path?String(r.file_path).split(".").pop().toUpperCase()+" file":"Link")+" · added "+rsDate(r.created_at))),
+      el("button",{cls:"rs-btn ghost sm",onClick:()=>rsOpenResource(r)},"Open"),
+      can?el("button",{cls:"rs-lnk",onClick:()=>rsDeleteResource(r)},"Remove"):el("span",null))):
+      el("div",{cls:"rs-empty"},"Nothing on the shelf yet."+(can?" Use Add a resource to put the first guide here; every resident will see it.":"")));
+}
+async function rsOpenResource(r){
+  if(r.link_url&&/^https?:\/\//i.test(r.link_url)){window.open(r.link_url,"_blank","noopener");return;}
+  // Opened before the wait so the browser does not treat it as a pop-up.
+  const w=window.open("","_blank");
+  const{data,error}=await sb.storage.from(RS_RES_BUCKET).createSignedUrl(r.file_path,3600);
+  if(error||!data||!data.signedUrl){if(w)w.close();showToast("Could not open the file"+(error?": "+error.message:"."),"error");return;}
+  if(w)w.location=data.signedUrl;else window.location.href=data.signedUrl;
+}
+async function rsSaveResource(){
+  const d=_rsRes;if(!d||STATE.rsSaving)return;
+  const title=String(d.title||"").trim(),link=String(d.link||"").trim();
+  if(!title){showToast("A title is required.","error");return;}
+  if(!d.file&&!link){showToast("Choose a file or paste a link.","error");return;}
+  if(!d.file&&!/^https?:\/\//i.test(link)){showToast("The link has to start with http:// or https://","error");return;}
+  if(d.file&&d.file.size>RS_RES_MAX){showToast("That file is larger than 25 MB.","error");return;}
+  STATE.rsSaving=true;render();
+  let path=null,err=null;
+  if(d.file){
+    path=Date.now().toString(36)+"-"+d.file.name.replace(/[^A-Za-z0-9._-]+/g,"_").slice(-80);
+    const up=await sb.storage.from(RS_RES_BUCKET).upload(path,d.file,{contentType:d.file.type||"application/octet-stream"});
+    if(up.error)err=up.error;
+  }
+  let row=null;
+  if(!err){
+    const ins=await sb.from("research_resources").insert({title,note:String(d.note||"").trim()||null,file_path:path,link_url:path?null:link,
+      sort_order:RS_RES.reduce((m,r)=>Math.max(m,r.sort_order||0),0)+1,created_by:STATE.user.profileId}).select().single();
+    if(ins.error){err=ins.error;if(path)await sb.storage.from(RS_RES_BUCKET).remove([path]);}else row=ins.data;
+  }
+  STATE.rsSaving=false;
+  if(err){showToast("Could not add the resource: "+err.message,"error");render();return;}
+  RS_RES.push(row);_rsRes=null;showToast("Added. Every resident can open it now.","success");render();
+}
+async function rsDeleteResource(r){
+  if(!window.confirm('Remove "'+r.title+'" from the shelf?'))return;
+  const{error}=await sb.from("research_resources").delete().eq("id",r.id);
+  if(error){showToast("Could not remove it: "+error.message,"error");return;}
+  if(r.file_path){const rm=await sb.storage.from(RS_RES_BUCKET).remove([r.file_path]);if(rm.error)console.warn("remove",rm.error.message);}
+  RS_RES=RS_RES.filter(x=>x.id!==r.id);render();
+}
+// ── Progress: every project on one page ────────────────────────────────────────────────────────────
+function rsProgressPage(tabs){
+  const steps=rsSteps(),live=RS_STUDIES.filter(rsLive);
+  const withP=live.filter(s=>rsProg(s.id)),needs=live.filter(rsNeeds),obst=live.filter(rsHasObst),late=live.filter(rsOverdue);
+  const high=needs.filter(s=>rsProg(s.id).urgency==="high");
+  const w=s=>{const p=rsProg(s.id);if(!p)return 9;return p.needs_help?(p.urgency==="high"?0:p.urgency==="medium"?1:2):rsOverdue(s)?3:p.has_obstacle?4:5;};
+  const rows=live.slice().sort((a,b)=>w(a)-w(b)||String(a.group_name||a.title).localeCompare(String(b.group_name||b.title)));
+  const tally=(list,key)=>{const m={};list.forEach(s=>(rsProg(s.id)[key]||[]).forEach(t=>{m[t]=(m[t]||0)+1;}));return Object.entries(m).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]));};
+  const chart=(title,sub,data,total)=>el("div",{cls:"io-ch"},el("h4",null,title),el("p",null,sub),
+    data.length?data.map(([l,n])=>el("div",{cls:"io-br"},el("span",{cls:"lb",title:l},l),
+      el("span",{cls:"tk"},el("span",{cls:"bg",st:{width:"100%"}}),el("span",{cls:"fl",st:{width:Math.round(n/Math.max(1,total)*100)+"%"}},el("i",{st:{flex:"1"}}))),
+      el("span",{cls:"v"},n+" of "+total))):el("div",{st:{fontSize:".78rem",color:"#5C5345"}},"Nothing reported."));
+  const chips=a=>(a||[]).map(t=>el("span",{cls:"rs-chip ink"},t));
+  return el("div",{cls:"content"},
+    rsHeader("Research progress","Where every project stands according to its latest progress update: the stage in hand and its date, what is in the way, and what the group asks of the Research Committee.",null),
+    rsTabs(tabs,"progress"),
+    el("div",{cls:"rs-figs"},
+      el("div",null,el("b",null,withP.length+" of "+live.length),el("span",null,"projects have a progress update")),
+      el("div",{cls:needs.length?"gold":""},el("b",null,String(needs.length)),el("span",null,(needs.length===1?"asks":"ask")+" something of the committee"+(high.length?", "+high.length+" with high urgency":""))),
+      el("div",null,el("b",null,String(obst.length)),el("span",null,(obst.length===1?"reports":"report")+" an obstacle")),
+      el("div",{cls:late.length?"warn":""},el("b",null,String(late.length)),el("span",null,(late.length===1?"is":"are")+" past the date set for the current stage"))),
+    el("div",{cls:"pg-wrap"},el("table",{cls:"pg-t"},
+      el("thead",null,el("tr",null,["Group and project","Stage","Finish by","Obstacles","Needs from the committee","Updated"].map(h=>el("th",null,h)))),
+      el("tbody",null,rows.map(s=>{
+        const p=rsProg(s.id),j=p?steps.findIndex(d=>d.k===p.stage_key):-1,code=rsCode(s),lead=rsMembers(s.id).find(m=>m.is_lead),lr=lead&&resById(lead.resident_id);
+        return el("tr",{cls:"row",title:"Open this project",onClick:()=>{_rsProg=null;set({rsTab:"projects",rsOne:s.id});}},
+          el("td",{cls:"g"},el("b",null,s.group_name||s.specialty||"No group"),el("small",null,s.title),lr?el("small",null,"Lead: "+dname(lr.name)):null),
+          !p?el("td",{cls:"none",colspan:"5"},"No progress update yet"):[
+          el("td",null,j>=0?steps[j].l:"Not set",j>=0?el("small",null,"Stage "+(j+1)+" of "+steps.length):null,
+            el("div",{cls:"pg-bar"},steps.map((d,i)=>el("i",{cls:i===j?"now":(i<j||code[i]==="d")?"on":""})))),
+          el("td",{cls:p.stage_due?"":"none",st:{whiteSpace:"nowrap"}},p.stage_due?rsDate(p.stage_due):"No date",rsOverdue(s)?el("small",{st:{color:"#9d2f17",fontWeight:"600"}},rsLate(p.stage_due)+(rsLate(p.stage_due)===1?" day":" days")+" past"):null),
+          el("td",{cls:p.has_obstacle?"":"none"},p.has_obstacle?[chips(p.obstacle_types),p.obstacle_note?el("small",null,p.obstacle_note):null]:"None"),
+          el("td",{cls:p.needs_help?"":"none"},p.needs_help?[chips(p.need_types),rsUrgChip(p.urgency)]:"Nothing"),
+          el("td",{st:{whiteSpace:"nowrap"}},rsDate(p.created_at),p.created_name?el("small",null,p.created_name):null)]);})))),
+    el("div",{cls:"io-chs",st:{paddingTop:"30px"}},
+      chart("What is in the way","Kinds of obstacle, across the projects that report one.",tally(obst,"obstacle_types"),obst.length),
+      chart("What groups ask for","Requests to the committee, across the projects that made one.",tally(needs,"need_types"),needs.length)));
 }
 function rsStepPanel(s){
   const k=_rsStep.key,d=rsSteps().find(x=>x.k===k),r=rsStepRow(s.id,k),kpi=!!RS_KPI[k],conf=RS_CAN.confirmer;
@@ -22621,12 +22889,12 @@ async function rsSaveNow(s){
 }
 // ── Add / edit a project ───────────────────────────────────────────────────────────────────────────
 function rsOpenEditor(s){
-  _rsStep=null;_rsNow=null;
-  _rsDraft=s?{id:s.id,title:s.title||"",study_type:s.study_type||"",specialty:s.specialty||"",
+  _rsStep=null;_rsNow=null;_rsProg=null;
+  _rsDraft=s?{id:s.id,group_name:s.group_name||"",title:s.title||"",study_type:s.study_type||"",specialty:s.specialty||"",
       supervisor_consultant_id:s.supervisor_consultant_id||"",supervisor_name:s.supervisor_name||"",started_year:String(s.started_year),
       irb_number:s.irb_number||"",journal:s.journal||"",citation:s.citation||"",evidence_url:s.evidence_url||"",status:s.status,
-      team:rsMembers(s.id).map(m=>({resident_id:m.resident_id,role:m.role,is_lead:m.is_lead,is_author:m.is_author}))}:
-    {id:null,title:"",study_type:"",specialty:"",supervisor_consultant_id:"",supervisor_name:"",started_year:String(CURRENT_ACADEMIC_YEAR),
+      team:rsMembers(s.id).map(m=>({resident_id:m.resident_id,role:m.role,is_lead:m.is_lead,is_author:m.is_author,senior:!!m.senior}))}:
+    {id:null,group_name:"",title:"",study_type:"",specialty:"",supervisor_consultant_id:"",supervisor_name:"",started_year:String(CURRENT_ACADEMIC_YEAR),
       irb_number:"",journal:"",citation:"",evidence_url:"",status:"active",team:[]};
   render();
 }
@@ -22643,6 +22911,7 @@ function rsEditor(){
     el("h3",null,d.id==null?"New project":"Edit project"),
     el("div",{cls:"g"},
       inp("title","Title","e.g. Sepsis bundle compliance in the medical ward",true),
+      RS_PROG_OK?sel("group_name","Research group",[["","No group"]].concat([...new Set(RS_CFG.groups.concat(d.group_name?[d.group_name]:[]))].map(g=>[g,g]))):null,
       sel("study_type","Type of study",[["","Not set"]].concat(RS_TYPES.map(t=>[t,t]))),
       el("div",null,el("label",null,"Subspecialty"),el("input",{type:"text",list:"rs-specs",value:d.specialty,placeholder:"e.g. Nephrology",onInput:e=>{d.specialty=e.target.value;}}),
         el("datalist",{id:"rs-specs"},...specs.map(x=>el("option",{value:x})))),
@@ -22656,11 +22925,12 @@ function rsEditor(){
       d.id!=null?sel("status","Project status",[["active","Active"],["closed","Closed, not continuing"]]):null),
     el("h4",null,"Team"),
     d.team.length?d.team.map((t,i)=>{const r=resById(t.resident_id);
-      return el("div",{cls:"rs-trow"},
+      return el("div",{cls:"rs-trow"+(RS_PROG_OK?" t6":"")},
         el("b",null,r?dname(r.name):"Resident",r&&r.level?el("i",null,r.level):null),
         el("div",null,el("input",{type:"text",list:"rs-roles",value:t.role,placeholder:"Role",onInput:e=>{t.role=e.target.value;}})),
         el("label",{cls:"ck"},el("input",{type:"radio",name:"rs-lead",checked:!!t.is_lead,onChange:()=>{d.team.forEach(x=>{x.is_lead=false;});t.is_lead=true;if(!t.role||t.role==="Member")t.role="Lead";render();}}),"Lead"),
         el("label",{cls:"ck",title:"Authors are credited in the Scholar KPI when a step is confirmed"},el("input",{type:"checkbox",checked:!!t.is_author,onChange:e=>{t.is_author=e.target.checked;}}),"Author"),
+        RS_PROG_OK?el("label",{cls:"ck",title:"Shown with a star beside the name: experienced in research."},el("input",{type:"checkbox",checked:!!t.senior,onChange:e=>{t.senior=e.target.checked;}}),"Experienced"):null,
         el("button",{cls:"rs-lnk",onClick:()=>{d.team.splice(i,1);render();}},"Remove"));}):
       el("div",{st:{fontSize:".8rem",color:"#5C5345",padding:"4px 0 8px"}},"Nobody on the team yet."),
     el("datalist",{id:"rs-roles"},...RS_ROLES.map(x=>el("option",{value:x}))),
@@ -22679,7 +22949,7 @@ async function rsSaveStudy(){
   if(!title){showToast("A title is required.","error");return;}
   if(!(y>=2000&&y<=2100)){showToast("The academic year is a four-digit start year, such as 2026.","error");return;}
   if(url&&!/^https?:\/\//i.test(url)){showToast("The link has to start with http:// or https://","error");return;}
-  const row={title,study_type:d.study_type||null,specialty:String(d.specialty||"").trim()||null,
+  const row={title,...(RS_PROG_OK?{group_name:d.group_name||null}:{}),study_type:d.study_type||null,specialty:String(d.specialty||"").trim()||null,
     supervisor_consultant_id:d.supervisor_consultant_id?Number(d.supervisor_consultant_id):null,supervisor_name:String(d.supervisor_name||"").trim()||null,
     started_year:y,irb_number:String(d.irb_number||"").trim()||null,journal:String(d.journal||"").trim()||null,
     citation:String(d.citation||"").trim()||null,evidence_url:url||null,status:d.status||"active",updated_at:new Date().toISOString()};
@@ -22696,7 +22966,7 @@ async function rsSaveStudy(){
     const had=RS_MEMBERS.filter(m=>m.study_id===sid),gone=had.filter(m=>!d.team.some(t=>t.resident_id==m.resident_id)).map(m=>m.id);
     if(gone.length){const{error}=await sb.from("research_study_members").delete().in("id",gone);if(error)err=error;}
     if(!err&&d.team.length){
-      const rows=d.team.map(t=>({study_id:sid,resident_id:t.resident_id,role:String(t.role||"").trim()||(t.is_lead?"Lead":"Member"),is_lead:!!t.is_lead,is_author:!!t.is_author}));
+      const rows=d.team.map(t=>({study_id:sid,resident_id:t.resident_id,role:String(t.role||"").trim()||(t.is_lead?"Lead":"Member"),is_lead:!!t.is_lead,is_author:!!t.is_author,...(RS_PROG_OK?{senior:!!t.senior}:{})}));
       const{error}=await sb.from("research_study_members").upsert(rows,{onConflict:"study_id,resident_id"});
       if(error)err=error;
     }
@@ -22735,13 +23005,24 @@ function rsMinePage(tabs){
 }
 // ── Settings (Program Director) ────────────────────────────────────────────────────────────────────
 function rsSettingsPage(tabs){
-  if(!_rsCfgDraft)_rsCfgDraft={steps:RS_CFG.steps.map(s=>({k:s.k,l:s.l})),confirmers:RS_CFG.confirmers.slice(),form_url:RS_CFG.form_url||""};
+  if(!_rsCfgDraft)_rsCfgDraft={steps:RS_CFG.steps.map(s=>({k:s.k,l:s.l})),confirmers:RS_CFG.confirmers.slice(),form_url:RS_CFG.form_url||"",
+    groups:RS_CFG.groups.slice(),obstacles:RS_CFG.obstacles.slice(),needs:RS_CFG.needs.slice()};
   if(RS_PROFILES===null){RS_PROFILES=[];sb.from("profiles").select("id,display_name,role").then(r=>{RS_PROFILES=(r.data||[]).slice().sort((a,b)=>String(a.display_name||"").localeCompare(String(b.display_name||"")));render();});}
   const d=_rsCfgDraft,name=id=>{const p=RS_PROFILES.find(x=>x.id===id);return p?(p.display_name||"Account")+" · "+(ROLE_LABELS[p.role]||p.role):"Account no longer on the portal";};
   const others=RS_PROFILES.filter(p=>p.role!=="pd"&&!d.confirmers.includes(p.id));
   const move=(i,by)=>{const j=i+by;if(j<0||j>=d.steps.length)return;const t=d.steps[i];d.steps[i]=d.steps[j];d.steps[j]=t;render();};
+  // A plain list of names: rename, reorder, add, remove.
+  const listEd=(key,title,text,addLabel)=>{const a=d[key];
+    const mv=(i,by)=>{const j=i+by;if(j<0||j>=a.length)return;const t=a[i];a[i]=a[j];a[j]=t;render();};
+    return el("div",{cls:"rs-sec",st:{marginTop:"26px"}},el("h2",null,title),el("p",null,text),
+      a.map((v,i)=>el("div",{cls:"rs-lrow"},
+        el("input",{type:"text",maxlength:"60",value:v,onInput:e=>{a[i]=e.target.value;}}),
+        el("button",{cls:"rs-lnk",disabled:i===0,onClick:()=>mv(i,-1)},"Up"),
+        el("button",{cls:"rs-lnk",disabled:i===a.length-1,onClick:()=>mv(i,1)},"Down"),
+        el("button",{cls:"rs-lnk",onClick:()=>{a.splice(i,1);render();}},"Remove"))),
+      el("div",{st:{margin:"12px 0 0"}},el("button",{cls:"rs-btn ghost sm",onClick:()=>{a.push("");render();}},addLabel)));};
   return el("div",{cls:"content"},
-    rsHeader("Research settings","Who confirms the steps that move the Scholar KPI, and the steps every project is tracked against.",null),
+    rsHeader("Research settings","Who confirms the steps that move the Scholar KPI, the steps every project is tracked against, and the lists used in progress updates.",null),
     rsTabs(tabs,"settings"),
     el("div",{cls:"rs-sec",st:{borderTop:"none",paddingTop:"0"}},el("h2",null,"Who confirms"),
       el("p",null,"IRB approval, submission and publication count toward the KPI only after a confirmation. The Program Director always can. Add anyone else you want to share this with."),
@@ -22759,6 +23040,10 @@ function rsSettingsPage(tabs){
         el("button",{cls:"rs-lnk",disabled:i===d.steps.length-1,onClick:()=>move(i,1)},"Down"),
         RS_KPI[s.k]?el("span",null):el("button",{cls:"rs-lnk",onClick:()=>{d.steps.splice(i,1);render();}},"Remove"))),
       el("div",{st:{margin:"12px 0 0"}},el("button",{cls:"rs-btn ghost sm",onClick:()=>{d.steps.push({k:"c"+Date.now().toString(36),l:"New step"});render();}},"Add a step"))),
+    RS_PROG_OK?[
+      listEd("groups","Research groups","The groups a project can belong to. Renaming a group here does not rename it on projects already filed under the old name.","Add a group"),
+      listEd("obstacles","Kinds of obstacle","The boxes a group can tick in a progress update when something is in the way.","Add a kind of obstacle"),
+      listEd("needs","Requests to the committee","The boxes a group can tick when it needs something from the Research Committee.","Add a request")]:null,
     el("div",{cls:"rs-sec",st:{marginTop:"26px"}},el("h2",null,"Interest form"),
       el("p",null,"The link residents open to fill the Research Committee's Google Form. A resident who has not answered yet sees a button to it on My projects."),
       el("div",{st:{maxWidth:"560px"}},el("input",{type:"text",placeholder:"https://forms.gle/…",value:d.form_url,onInput:e=>{d.form_url=e.target.value;}}))),
@@ -22774,7 +23059,9 @@ async function rsSaveSettings(){
   if(steps.some(s=>!s.l)){showToast("Every step needs a name.","error");return;}
   const furl=String(d.form_url||"").trim();
   if(furl&&!/^https?:\/\//i.test(furl)){showToast("The form link has to start with http:// or https://","error");return;}
-  const value={steps,confirmers:d.confirmers.slice(),form_url:furl};
+  const clean=a=>[...new Set(a.map(x=>String(x||"").trim().slice(0,60)).filter(Boolean))];
+  const value={steps,confirmers:d.confirmers.slice(),form_url:furl,groups:clean(d.groups),obstacles:clean(d.obstacles),needs:clean(d.needs)};
+  if(!value.obstacles.length||!value.needs.length){showToast("Keep at least one kind of obstacle and one request.","error");return;}
   const{error}=await sb.from("portal_settings").upsert({key:"research",value,updated_at:new Date().toISOString(),updated_by:STATE.user.profileId},{onConflict:"key"});
   if(error){showToast("Could not save the settings: "+error.message,"error");return;}
   RS_CFG=rsCfgFrom(value);_rsCfgDraft=null;showToast("Settings saved.","success");render();
