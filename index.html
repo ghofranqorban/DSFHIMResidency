@@ -20683,7 +20683,7 @@ function renderNotifPanel(){
     [el("div",{cls:"notif-empty"},"No notifications yet \ud83d\udd14")]:
     NOTIFICATIONS.map(n=>el("div",{cls:"notif-item"+(n.read?"":" unread"),onClick:async()=>{
       if(!n.read)await markNotifRead(n.id);
-      if(n.link_mod){set({showNotifPanel:false,mod:n.link_mod,...(n.link_param?{kpiSelRes:parseInt(n.link_param)||STATE.kpiSelRes}:{})});}
+      if(n.link_mod){set({showNotifPanel:false,mod:n.link_mod,...(n.link_mod==="oncall"&&n.link_param==="swaps"?{oncallTab:"swaps"}:n.link_param?{kpiSelRes:parseInt(n.link_param)||STATE.kpiSelRes}:{})});}
     }},
       el("div",{cls:"notif-msg"},n.message),
       el("div",{cls:"notif-time"},timeAgo(n.created_at))
