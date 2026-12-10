@@ -3279,7 +3279,7 @@ let ACTIVITY_LOG_DATA=[];
 let STATE={
   user:null,mod:null,
   loading:false,showNotifPanel:false,
-  searchQ:"",showBroadcast:false,ataOpen:false,ataBlock:null,ataBusy:null,ataErr:null,
+  searchQ:"",showBroadcast:false,ataOpen:false,ataBlock:null,ataCal:null,ataBusy:null,ataErr:null,
   rotaTab:"block",rotaPeriod:CURRENT_PERIOD,rotFilter:"all",rotaEdit:false,rotaTimeRes:1,
   adminTab:"residents",adminProfile:null,adminResTab:"info",adminResFilter:"all",
   adminEditResId:null,adminShowAddRes:false,
@@ -6298,7 +6298,7 @@ function renderModGrid(){
         el("p",{cls:"home-subtitle"},"Block "+CURRENT_PERIOD+" · "+periodLabel),
         el("div",{st:{display:"flex",flexWrap:"wrap",gap:"10px",marginTop:"16px"}},
           (isPD()||STATE.user?.role==="chief")?el("button",{cls:"sbtn primary",st:{fontSize:".82rem"},onClick:()=>set({showBroadcast:true})},"Broadcast"):null,
-          ataCanExport()?el("button",{cls:"sbtn ghost",st:{fontSize:".82rem"},title:"Fill the Academic and Training Affairs attendance template",onClick:()=>set({ataOpen:true,ataBlock:null,ataErr:null})},"Export Monthly Report for ATA"):null,
+          ataCanExport()?el("button",{cls:"sbtn ghost",st:{fontSize:".82rem"},title:"Fill the Academic and Training Affairs attendance template",onClick:()=>set({ataOpen:true,ataBlock:null,ataCal:null,ataErr:null})},"Export Monthly Report for ATA"):null,
           el("button",{cls:"sbtn ghost",st:{fontSize:".82rem"},onClick:()=>{_calPrefsDraft=Object.assign({},STATE.calPrefs||{rota:true,oncall:true,mm_mine:true,mm_all:false,teach_mine:false,teach_all:false,deadlines:true});set({showCalModal:true});}},"\uD83D\uDCC5 My Calendar")
         )
       ),
@@ -8854,6 +8854,8 @@ function renderPromoModal(){
 //  - Journal Club, Grand Rounds and M&M are the morning meetings whose topic names them
 //  - the template holds 12 blocks: the 13th goes out as a second file of its own
 //  - a block longer than four weeks gets extra week columns, added for that block only
+// Added 9 Dec 2026: the same form for a calendar year (January to December) instead of an
+// academic one, for a year whose opening blocks were never recorded. See ataCalBlocks.
 const ATA_TEMPLATE_URL="assets/program_attendance_form.xlsx";
 const ATA_PROGRAM="Internal Medicine Residency Program";
 const ATA_MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
@@ -8879,15 +8881,88 @@ function ataKind(topic){
 function ataIsExamTopic(topic){return /\b(exam|quiz|test)\b/i.test(String(topic||""));}
 function ataDay(iso){const d=ayParseISO(iso);return d.getDate()+" "+ATA_MON[d.getMonth()];}
 function ataDayLong(iso){const d=ayParseISO(iso);return["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][d.getDay()]+" "+d.getDate()+" "+ATA_MON[d.getMonth()]+" "+d.getFullYear();}
+// Weeks with no morning report and no academic teaching, by programme rule. On the form each is
+// one merged, shaded band over the residents' rows instead of empty cells. Ramadan and Eid al-Fitr
+// follow the chief residents' sheets (whole weeks); Eid al-Adha is the week of the holiday
+// (Arafah day was 26 May 2026), shaded whole by the PD's word; the exam preparation course ran
+// from then to the end of Block 10. A day
+// inside a break on which attendance was marked keeps its marks and is not shaded.
+const ATA_BREAKS=[
+  {from:"2026-02-15",to:"2026-03-21",label:"Ramadan",fill:"FFF1E4C8"},
+  {from:"2026-03-22",to:"2026-03-28",label:"Eid vacation",fill:"FFD9E6D3"},
+  {from:"2026-05-24",to:"2026-05-30",label:"Eid vacation",fill:"FFD9E6D3"},
+  {from:"2026-05-31",to:"2026-07-04",label:"Exam preparation",fill:"FFD8E0EC"}
+];
+// A resident with no mark on a day attendance was taken (PD rules, 10 Dec 2026):
+//  - on leave by the master rota, or listed in ATA_OUT, or with every other mark of that block
+//    outside rotation: outside rotation (EL)
+//  - on one of these rotations by the master rota: excused (E)
+//  - otherwise: absent (A)
+const ATA_EXCUSED_ROT=/elective|clinic|cardiology|\bicu\b|emergency/i;
+// Residents out of the programme's teaching for whole blocks, by the PD's word.
+const ATA_OUT=[{resident:118,ay:2025,blocks:[9,10,11,12,13]}];
+// What the master rota has a resident on in each week of a block: a rotation name or "LEAVE".
+// Empty where the rota holds nothing for them.
+function ataRotaWeeks(rid,ay,blk){
+  let segs=HIST_ROTA&&HIST_ROTA.byRes[rid]&&HIST_ROTA.byRes[rid][ay]&&HIST_ROTA.byRes[rid][ay][blk];
+  if(!Array.isArray(segs)&&ay===CURRENT_ACADEMIC_YEAR){
+    segs=((ROTA_SEGS||{})[rid]||{})[blk];
+    const one=((FULL_ROTA||{})[rid]||{})[blk];
+    if(!Array.isArray(segs)&&one)segs=[{seg:1,rot:one,weeks:6,leaveWeeks:0}];
+  }
+  if(!Array.isArray(segs))return[];
+  const out=[];
+  segs.slice().sort((a,b)=>(a.seg||0)-(b.seg||0)).forEach(g=>{
+    const lv=g.leaveWeeks||0,rot=ROT_AWAY.indexOf(g.rot)>=0?"LEAVE":g.rot;
+    if(g.leavePos==="start")for(let i=0;i<lv;i++)out.push("LEAVE");
+    for(let i=0;i<(g.weeks||0);i++)out.push(rot);
+    if(g.leavePos!=="start")for(let i=0;i<lv;i++)out.push("LEAVE");
+  });
+  return out;
+}
 function ataBlocks(ay){
-  return ayBlockRanges(ay).map((r,i)=>({blk:i+1,s:r.start,start:ayISO(r.start),end:ayISO(r.end),
+  return ayBlockRanges(ay).map((r,i)=>({blk:i+1,seq:i+1,ay,s:r.start,start:ayISO(r.start),end:ayISO(r.end),
     weeks:Math.round((new Date(r.end.getFullYear(),r.end.getMonth(),r.end.getDate()+1)-r.start)/604800000)}));
 }
 function ataBlockHeading(b){return"Block "+b.blk+"\n"+ataDay(b.start)+" \u2013 "+ataDay(b.end)+" "+b.end.slice(0,4);}
+// A year counted from January instead of October: every rota block from the one that holds
+// 1 January to the last one ending by 31 December, taken from the two academic years the
+// calendar year spans. For 2026 that is Blocks 4-13 of 2025-26 and Blocks 1-3 of 2026-27,
+// 21 Dec 2025 to 26 Dec 2026: thirteen blocks, all in one file (the template's twelve block
+// columns plus one added). `seq` is a block's place in that list; `blk` stays its own number
+// within its academic year.
+function ataCalBlocks(cal){
+  const lo=cal+"-01-01",hi=cal+"-12-31";
+  return ataBlocks(cal-1).concat(ataBlocks(cal)).filter(b=>b.end>=lo&&b.end<=hi).map((b,i)=>({...b,seq:i+1}));
+}
+// "21 Dec 2025 \u2013 26 Dec 2026": the dates that list covers, to its n-th block.
+function ataCalSpan(cal,n,sep){
+  const b=ataCalBlocks(cal),z=b[Math.min(n||b.length,b.length)-1];
+  return ataDay(b[0].start)+" "+b[0].start.slice(0,4)+(sep||" \u2013 ")+ataDay(z.end)+" "+z.end.slice(0,4);
+}
+// The calendar years on offer: last year and this one, where the portal holds sessions for them.
+function ataCalYears(today){
+  const y=Number(today.slice(0,4)),all=MM_SESSIONS.concat(TEACH_SESSIONS);
+  return[y-1,y].filter(c=>{
+    const bs=ataCalBlocks(c);if(!bs.length||bs[0].start>today)return false;
+    const lo=bs[0].start,hi=bs[bs.length-1].end;
+    return all.some(s=>s.session_date>=lo&&s.session_date<=hi);
+  });
+}
+function ataRank(l){const n=parseInt(String(l||"").replace(/\D/g,""),10);return Number.isFinite(n)?n:0;}
+function ataSort(list){return list.filter(r=>!scfhsExempt(r.id)).slice().sort((a,b)=>ataRank(b.level)-ataRank(a.level)||officialName(a).localeCompare(officialName(b)));}
 // The roster the form lists: the live residents, Saudi Board only, seniors first.
-function ataRoster(){
-  const rank=l=>{const n=parseInt(String(l||"").replace(/\D/g,""),10);return Number.isFinite(n)?n:0;};
-  return RESIDENTS.filter(r=>!scfhsExempt(r.id)).slice().sort((a,b)=>rank(b.level)-rank(a.level)||officialName(a).localeCompare(officialName(b)));
+function ataRoster(){return ataSort(RESIDENTS);}
+// A calendar year's roster is everyone who trained in either of its academic years, each listed
+// once. The residents of the later year come first, at the level they hold in it. Those who were
+// only in the earlier year follow in a group of their own: the R4s who graduated that October,
+// labelled as such (`ataGrad` marks the rows).
+function ataCalRoster(cal){
+  const now={},gone={};
+  (cal===CURRENT_ACADEMIC_YEAR?RESIDENTS:brRoster(cal)).forEach(r=>{if(!r.outside)now[r.id]=r;});
+  brRoster(cal-1).forEach(r=>{if(!r.outside&&!now[r.id])gone[r.id]=r;});
+  return ataSort(Object.values(now)).concat(ataSort(Object.values(gone)).map(r=>
+    ({...r,ataGrad:true,level:(r.level||"")+(ataRank(r.level)===4?" (graduated Oct "+cal+")":" (left Oct "+cal+")")})));
 }
 // Marks per session: {sessionId:{residentId:status}}.
 function ataMarks(raw){const m={};raw.forEach(a=>{if(!a.status)return;(m[a.session_id]=m[a.session_id]||{})[a.resident_id]=a.status;});return m;}
@@ -8895,8 +8970,8 @@ function ataMarks(raw){const m={};raw.forEach(a=>{if(!a.status)return;(m[a.sessi
 // mark was absent, unless the marked morning meetings just before and just after both have
 // them outside rotation, in which case they stay outside. Returns null where the day has no
 // quiz marks to read.
-function ataExamCodes(s,roster,marks,marked){
-  const quiz=QUIZZES.find(q=>q.date===s.session_date&&Object.keys(q.sc||{}).length);
+function ataExamCodes(s,roster,marks,marked,quizzes){
+  const quiz=(quizzes||QUIZZES).find(q=>q.date===s.session_date&&Object.keys(q.sc||{}).length);
   if(!quiz)return null;
   let prev=null,next=null;
   marked.forEach(x=>{if(x.session_date<s.session_date)prev=x;else if(x.session_date>s.session_date&&!next)next=x;});
@@ -8909,29 +8984,57 @@ function ataExamCodes(s,roster,marks,marked){
   return out;
 }
 // Everything the export and its check list need, for Blocks 1..upto of one academic year.
-// o = {ay, upto, part, today (ISO)}. part 0 is the main file (the first 12 blocks); part 1 is the
-// second file, for the blocks the template has no column left for.
+// o = {ay, upto, part, today (ISO), cal}. part 0 is the main file (the first 12 blocks); part 1 is
+// the second file, for the blocks the template has no column left for. With `cal` set the blocks
+// are that calendar year's (ataCalBlocks) and `upto` counts along that list.
 function ataBuild(o){
-  const ay=o.ay,today=o.today||ayISO(new Date()),part=o.part||0;
-  const blocks=ataBlocks(ay),upto=Math.max(1,Math.min(o.upto||1,blocks.length));
-  const shown=blocks.slice(part*ATA_COLUMNS,(part+1)*ATA_COLUMNS);
-  const slot={};shown.forEach((b,i)=>{slot[b.blk]=i;});
+  const ay=o.ay,today=o.today||ayISO(new Date()),part=o.part||0,cal=o.cal||null;
+  const blocks=cal?ataCalBlocks(cal):ataBlocks(ay),upto=Math.max(1,Math.min(o.upto||1,blocks.length));
+  const shown=cal?blocks:blocks.slice(part*ATA_COLUMNS,(part+1)*ATA_COLUMNS);
+  const slot={};shown.forEach((b,i)=>{slot[b.seq]=i;});
   // Weeks past the fourth, per shown block: each gets its own extra columns on that block.
   const extra=shown.map(b=>Math.max(0,b.weeks-ATA_WEEKS));
   const perWeek=key=>key==="mm"?0:ATA_SHEETS[key].per/ATA_WEEKS;
   const startCol=(key,i)=>{let c=ATA_SHEETS[key].col0;for(let j=0;j<i;j++)c+=ATA_SHEETS[key].per+(extra[j]||0)*perWeek(key);return c;};
-  const roster=ataRoster();
+  const roster=cal?ataCalRoster(cal):ataRoster();
+  // QUIZZES holds the live year; the Quiz Marks page keeps last year's in QUIZ_PAST once loaded.
+  const quizzes=cal&&QUIZ_PAST.ay===cal-1?QUIZZES.concat(QUIZ_PAST.list):QUIZZES;
+  // A calendar year lists two cohorts, so a session only concerns the residents of its own year:
+  // a new R1 is neither absent from nor unmarked at a meeting held before they joined.
+  const member={};
+  const inYear=(r,y)=>{if(!cal)return true;if(!member[y])member[y]=new Set((y===CURRENT_ACADEMIC_YEAR?RESIDENTS:brRoster(y)).map(x=>x.id));return member[y].has(r.id);};
   const mmMarks=ataMarks(MM_ATT_RAW),teMarks=ataMarks(TEACH_ATT_RAW);
   const has=(m,id)=>!!(m[id]&&Object.keys(m[id]).length);
   const markedMM=MM_SESSIONS.filter(s=>has(mmMarks,s.id)).slice().sort((a,b)=>a.session_date.localeCompare(b.session_date)||a.id-b.id);
-  const iss={mm:[],exam:[],ad:[],special:[],noName:roster.filter(r=>!scHasOfficial(r)),noCol:[],partial:[],derived:[],upcoming:0,tooMany:Math.max(0,roster.length-ATA_MAX_ROWS)};
+  const iss={mm:[],exam:[],ad:[],special:[],noName:roster.filter(r=>!scHasOfficial(r)),noCol:[],partial:[],derived:[],upcoming:0,fill:{A:0,E:0,O:0},tooMany:Math.max(0,roster.length-ATA_MAX_ROWS)};
   const grid={ad:{},mr:{},jc:{},gr:{},mm:{}};
   const blockOf=iso=>blocks.find(b=>iso>=b.start&&iso<=b.end)||null;
-  const item=(s,what,why)=>({id:s.id,date:s.session_date,topic:s.topic||"",blk:(blockOf(s.session_date)||{}).blk||s.block_number,what,why:why||""});
+  // What a resident with no mark on a marked day is given: see ATA_EXCUSED_ROT above.
+  const seenIn={},awayIn={};
+  const tally=(list,marks)=>list.forEach(s=>{
+    const b=blockOf(s.session_date),m=marks[s.id];
+    if(!b||!m||(cal?b.ay!==s.academic_year:s.academic_year!==ay))return;
+    Object.keys(m).forEach(id=>{const k=b.seq+":"+id;seenIn[k]=(seenIn[k]||0)+1;if(m[id]==="O")awayIn[k]=(awayIn[k]||0)+1;});
+  });
+  tally(MM_SESSIONS,mmMarks);tally(TEACH_SESSIONS,teMarks);
+  const fillBlank=(s,b,codes)=>{
+    const out=Object.assign({},codes);let n=0;
+    const week=Math.floor(Math.round((ayParseISO(s.session_date)-b.s)/86400000)/7);
+    roster.forEach(r=>{
+      if(out[r.id]||!inYear(r,s.academic_year))return;
+      const k=b.seq+":"+r.id,wk=ataRotaWeeks(r.id,b.ay,b.blk),rot=wk.length?wk[Math.min(week,wk.length-1)]:null;
+      let st="A";
+      if(ATA_OUT.some(x=>x.resident===r.id&&x.ay===b.ay&&x.blocks.indexOf(b.blk)>=0)||rot==="LEAVE"||(seenIn[k]&&seenIn[k]===awayIn[k]))st="O";
+      else if(rot&&ATA_EXCUSED_ROT.test(rot))st="E";
+      out[r.id]=st;iss.fill[st]++;n++;
+    });
+    return{out,n};
+  };
+  const item=(s,what,why)=>({id:s.id,date:s.session_date,topic:s.topic||"",ay:s.academic_year,blk:(blockOf(s.session_date)||{}).blk||s.block_number,what,why:why||""});
   // Column a session falls in on one sheet, or the reason it has none.
   function place(key,s,b,what){
     const d=ayParseISO(s.session_date),week=Math.floor(Math.round((d-b.s)/86400000)/7)+1,dow=d.getDay();
-    const i=slot[b.blk];
+    const i=slot[b.seq];
     let off;
     if(key==="mr"){if(dow>4){iss.noCol.push(item(s,what,"held on a "+(dow===5?"Friday":"Saturday")));return null;}off=(week-1)*5+dow;}
     else if(key==="ad"){if(dow!==2&&dow!==3){iss.noCol.push(item(s,what,"not on a Tuesday or Wednesday"));return null;}off=(week-1)*2+(dow-2);}
@@ -8946,23 +9049,23 @@ function ataBuild(o){
     return col;
   }
   function take(list,marks,isMM){
-    list.filter(s=>s.academic_year===ay).slice().sort((a,b)=>a.session_date.localeCompare(b.session_date)||a.id-b.id).forEach(s=>{
+    list.filter(s=>{if(!cal)return s.academic_year===ay;const b=blockOf(s.session_date);return !!b&&b.ay===s.academic_year;}).slice().sort((a,b)=>a.session_date.localeCompare(b.session_date)||a.id-b.id).forEach(s=>{
       const b=blockOf(s.session_date);
       if(!b){iss.noCol.push(item(s,isMM?"Morning meeting":"Academic day","dated outside the academic year"));return;}
-      if(b.blk>upto||slot[b.blk]===undefined)return;
+      if(b.seq>upto||slot[b.seq]===undefined)return;
       if(s.session_date>today){iss.upcoming++;return;}
       const kind=isMM?ataKind(s.topic):null;
       let codes=has(marks,s.id)?marks[s.id]:null,derived=false;
       if(!codes&&isMM){
-        codes=ataExamCodes(s,roster,mmMarks,markedMM);
+        codes=ataExamCodes(s,roster.filter(r=>inYear(r,s.academic_year)),mmMarks,markedMM,quizzes);
         if(codes){derived=true;iss.derived.push(item(s,"Morning meeting"));}
-        else if(ataIsExamTopic(s.topic)||QUIZZES.some(q=>q.date===s.session_date))iss.exam.push(item(s,"Exam day"));
+        else if(ataIsExamTopic(s.topic)||quizzes.some(q=>q.date===s.session_date))iss.exam.push(item(s,"Exam day"));
         else if(kind)iss.special.push(item(s,ATA_SHEETS[kind].name));
         else iss.mm.push(item(s,"Morning meeting"));
       }else if(!codes)iss.ad.push(item(s,"Academic day"));
       else{
-        const blank=roster.filter(r=>!codes[r.id]).length;
-        if(blank)iss.partial.push(Object.assign(item(s,isMM?"Morning meeting":"Academic day"),{blank}));
+        const f=fillBlank(s,b,codes);
+        if(f.n){iss.partial.push(Object.assign(item(s,isMM?"Morning meeting":"Academic day"),{blank:f.n}));codes=f.out;}
       }
       const col=place(isMM?"mr":"ad",s,b,isMM?"Morning meeting":"Academic day");
       if(col!==null)grid[isMM?"mr":"ad"][col]={s,codes:codes||{},derived};
@@ -8976,7 +9079,7 @@ function ataBuild(o){
   const scope=part?"by rota block; Block"+(shown.length>1?"s "+shown[0].blk+"\u2013"+shown[shown.length-1].blk:" "+shown[0].blk)+", continued from the main file":"by rota block";
   Object.keys(ATA_SHEETS).forEach(key=>{
     const L=ATA_SHEETS[key],v={};
-    v.A1=L.title+" \u2014 Academic Year "+ay+"-"+String((ay+1)%100).padStart(2,"0")+" ("+scope+")";
+    v.A1=L.title+" \u2014 "+(cal?ataCalSpan(cal,upto):"Academic Year "+ay+"-"+String((ay+1)%100).padStart(2,"0"))+" ("+scope+")";
     shown.forEach((b,i)=>{
       v[ataColName(startCol(key,i))+"3"]=ataBlockHeading(b);
       for(let w=1;w<=extra[i]&&perWeek(key);w++)v[ataColName(startCol(key,i)+L.per+(w-1)*perWeek(key))+"4"]="Week "+(ATA_WEEKS+w);
@@ -8991,31 +9094,61 @@ function ataBuild(o){
     });
     cells[key]=v;
   });
+  // Break bands: per sheet and block, each run of neighbouring columns whose days all fall in
+  // one break and hold no session. [{key, c1, c2, label}] in final column numbers.
+  const bands=[];
+  const brk=iso=>ATA_BREAKS.find(p=>iso>=p.from&&iso<=p.to)||null;
+  const dayISO=(b,n)=>ayISO(new Date(b.s.getFullYear(),b.s.getMonth(),b.s.getDate()+n));
+  shown.forEach((b,i)=>{
+    if(b.seq>upto)return;
+    Object.keys(ATA_SHEETS).forEach(key=>{
+      const n=key==="mm"?1:ATA_SHEETS[key].per+(extra[i]||0)*perWeek(key),c0=startCol(key,i),lab=[];
+      for(let off=0;off<n;off++){
+        let days;
+        if(key==="mr")days=[Math.floor(off/5)*7+off%5];
+        else if(key==="ad")days=[Math.floor(off/2)*7+2+off%2];
+        else if(key==="mm"){days=[];for(let w=0;w<b.weeks;w++)for(let d=0;d<5;d++)days.push(w*7+d);}
+        else days=[0,1,2,3,4].map(d=>off*7+d);
+        const ps=days.map(d=>brk(dayISO(b,d))),g=grid[key][c0+off];
+        lab.push(ps[0]&&ps.every(p=>p&&p.label===ps[0].label)&&!(g&&Object.keys(g.codes).length)?ps[0].label:null);
+      }
+      for(let off=0;off<n;){
+        if(!lab[off]){off++;continue;}
+        let z=off;while(z+1<n&&lab[z+1]===lab[off])z++;
+        // too narrow for its label across: it is written upright
+        bands.push({key,c1:c0+off,c2:c0+z,label:lab[off],up:key!=="mm"&&z-off+1<(key==="mr"?3:2)});off=z+1;
+      }
+    });
+  });
   // Columns to add to the template before filling it: [{key, at, n}], rightmost first so that
   // each position is still the template's own when it is used.
   const inserts=[];
   Object.keys(ATA_SHEETS).forEach(key=>{
+    // A block past the template's twelfth gets a whole new set of columns at the right-hand end.
+    for(let i=shown.length-1;i>=ATA_COLUMNS;i--)inserts.push({key,at:ATA_SHEETS[key].col0+ATA_COLUMNS*ATA_SHEETS[key].per,n:ATA_SHEETS[key].per,times:1,whole:true});
     if(!perWeek(key))return;
     for(let i=shown.length-1;i>=0;i--)if(extra[i]){
       let at=ATA_SHEETS[key].col0+(i+1)*ATA_SHEETS[key].per;
       inserts.push({key,at,n:perWeek(key),times:extra[i]});
     }
   });
-  return{ay,upto,part,blocks,shown,roster,grid,cells,inserts,issues:iss,today,
-    longBlocks:shown.filter((b,i)=>extra[i]&&b.blk<=upto)};
+  return{ay,cal,upto,part,blocks,shown,roster,grid,cells,inserts,bands,issues:iss,today,
+    longBlocks:shown.filter((b,i)=>extra[i]&&b.seq<=upto)};
 }
 // The files one export produces, and one check list across them.
-function ataPlan(ay,upto,today){
-  const n=Math.ceil(Math.min(upto,ataBlocks(ay).length)/ATA_COLUMNS);
-  const parts=[];for(let p=0;p<n;p++)parts.push(ataBuild({ay,upto,part:p,today}));
+function ataPlan(ay,upto,today,cal){
+  const n=cal?1:Math.ceil(Math.min(upto,ataBlocks(ay).length)/ATA_COLUMNS);
+  const parts=[];for(let p=0;p<n;p++)parts.push(ataBuild({ay,upto,part:p,today,cal}));
   const iss=parts[0].issues;
-  parts.slice(1).forEach(b=>{["mm","exam","ad","special","noCol","partial","derived"].forEach(k=>{iss[k]=iss[k].concat(b.issues[k]);});iss.upcoming+=b.issues.upcoming;});
+  parts.slice(1).forEach(b=>{["mm","exam","ad","special","noCol","partial","derived"].forEach(k=>{iss[k]=iss[k].concat(b.issues[k]);});iss.upcoming+=b.issues.upcoming;["A","E","O"].forEach(k=>{iss.fill[k]+=b.issues.fill[k];});});
   return{parts,issues:iss,roster:parts[0].roster};
 }
 // Add `n` columns at column `at` of a sheet by repeating the `n` columns before it (a week's
 // columns, so the new week looks like the one beside it). Every cell, merge, width, drop-down
 // and colour rule to the right moves over; the block heading above stretches to cover them.
-function ataInsertCols(xml,at,n){
+// With `whole` the `n` columns are a complete block: its heading and week labels are repeated
+// beside the old ones instead of the heading stretching.
+function ataInsertCols(xml,at,n,whole){
   const sh=c=>c>=at?c+n:c;
   const split=r=>{const m=r.match(/^([A-Z]+)([0-9]+)$/);return[ataColNum(m[1]),Number(m[2])];};
   const area=(r,grow)=>{ // grow: a range ending just before the new columns takes them in
@@ -9046,15 +9179,28 @@ function ataInsertCols(xml,at,n){
     const refs=[];
     body.replace(/<mergeCell ref="([^"]+)"\/>/g,(x,r)=>{
       const p=r.split(":"),a=split(p[0]),b=split(p[1]);
-      const heading=a[1]===3&&b[1]===3;              // the block heading stretches
+      const heading=!whole&&a[1]===3&&b[1]===3;      // the block heading stretches
       refs.push(area(r,heading));
-      if(!heading&&a[0]>=at-n&&b[0]===at-1)refs.push(ataColName(a[0]+n)+a[1]+":"+ataColName(b[0]+n)+b[1]); // the week label repeats
+      if(whole?(a[0]>=at-n&&b[0]<=at-1):(!heading&&a[0]>=at-n&&b[0]===at-1))refs.push(ataColName(a[0]+n)+a[1]+":"+ataColName(b[0]+n)+b[1]); // the week label repeats
       return x;
     });
     return'<mergeCells count="'+refs.length+'">'+refs.map(r=>'<mergeCell ref="'+r+'"/>').join("")+"</mergeCells>";
   });
   xml=xml.replace(/(<(?:conditionalFormatting|dataValidation) [^>]*?sqref=")([^"]+)(")/g,(m,a,refs,z)=>a+refs.split(" ").map(r=>area(r,true)).join(" ")+z);
   return xml;
+}
+// Turn each break band into one merged cell carrying its label, in the band's own style.
+function ataBandCells(xml,bands,r1,r2,ids){
+  if(!bands.length||r2<r1)return xml;
+  xml=xml.replace(/<c r="([A-Z]+)([0-9]+)"[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g,(m,cn,row)=>{
+    const c=ataColNum(cn),r=Number(row);if(r<r1||r>r2)return m;
+    const b=bands.find(x=>c>=x.c1&&c<=x.c2);if(!b)return m;
+    const head='<c r="'+cn+row+'" s="'+ids[b.label+(b.up?"|up":"")]+'"';
+    return c===b.c1&&r===r1?head+' t="inlineStr"><is><t xml:space="preserve">'+ataXmlEsc(b.label)+"</t></is></c>":head+"/>";
+  });
+  return xml.replace(/<mergeCells[^>]*>([\s\S]*?)<\/mergeCells>/,(m,body)=>
+    '<mergeCells count="'+((body.match(/<mergeCell /g)||[]).length+bands.length)+'">'+body+
+    bands.map(b=>'<mergeCell ref="'+ataColName(b.c1)+r1+":"+ataColName(b.c2)+r2+'"/>').join("")+"</mergeCells>");
 }
 function ataXmlEsc(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
 // Write values into cells that already exist in a sheet's XML, keeping each cell's style. A cell
@@ -9081,11 +9227,34 @@ function ataFill(tpl,build){
   const dec=new TextDecoder("utf-8"),enc=new TextEncoder();
   const get=p=>{const f=XLSX.CFB.find(cfb,p);if(!f)throw new Error("The template is missing "+p+".");return dec.decode(f.content instanceof Uint8Array?f.content:new Uint8Array(f.content));};
   const put=(p,str)=>{XLSX.CFB.utils.cfb_add(cfb,p,enc.encode(str));};
+  // One cell style per break in use (fill, bold centred label), added to the workbook's styles.
+  const bands=build.bands||[],bandIds={};
+  if(bands.length){
+    let st0=get("/xl/styles.xml");
+    const xfs=st0.slice(st0.indexOf("<cellXfs"),st0.indexOf("</cellXfs>")).match(/<xf [^>]*?(?:\/>|>[\s\S]*?<\/xf>)/g)||[];
+    const base=Number((get("/xl/worksheets/sheet1.xml").match(/<c r="G6" s="([0-9]+)"/)||[])[1]||0);
+    const border=((xfs[base]||"").match(/borderId="([0-9]+)"/)||[0,"0"])[1];
+    const add=(tag,items)=>{
+      const n=Number((st0.match(new RegExp("<"+tag+' count="([0-9]+)"'))||[])[1]);
+      if(!Number.isFinite(n))throw new Error("The template's styles have no "+tag+" list.");
+      st0=st0.replace(new RegExp("<"+tag+' count="[0-9]+"'),"<"+tag+' count="'+(n+items.length)+'"').replace("</"+tag+">",items.join("")+"</"+tag+">");
+      return n;
+    };
+    const used=ATA_BREAKS.filter((p,i)=>bands.some(b=>b.label===p.label)&&ATA_BREAKS.findIndex(x=>x.label===p.label)===i);
+    const font=add("fonts",['<font><b/><sz val="12"/><color rgb="FF4A3B2A"/><name val="Calibri"/><family val="2"/></font>']);
+    const fill=add("fills",used.map(p=>'<fill><patternFill patternType="solid"><fgColor rgb="'+p.fill+'"/><bgColor indexed="64"/></patternFill></fill>'));
+    const style=(i,turn)=>'<xf numFmtId="0" fontId="'+font+'" fillId="'+(fill+i)+'" borderId="'+border+'" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"'+(turn?' textRotation="90"':' wrapText="1"')+'/></xf>';
+    const xf=add("cellXfs",[].concat(...used.map((p,i)=>[style(i,false),style(i,true)])));
+    used.forEach((p,i)=>{bandIds[p.label]=xf+2*i;bandIds[p.label+"|up"]=xf+2*i+1;});
+    put("/xl/styles.xml",st0);
+  }
   Object.keys(ATA_SHEETS).forEach(key=>{
     const p="/xl/worksheets/sheet"+ATA_SHEETS[key].n+".xml";
     let xml=get(p);
-    build.inserts.filter(x=>x.key===key).forEach(x=>{for(let t=0;t<x.times;t++)xml=ataInsertCols(xml,x.at,x.n);});
-    put(p,ataPatchSheet(xml,build.cells[key]));
+    // The longer level label of the graduates' group needs a wider Level column.
+    if(build.roster.some(r=>r.ataGrad))xml=xml.replace(/(<col min="2" max="2" width=")[0-9.]+(")/,(m,a,z)=>a+"24"+z);
+    build.inserts.filter(x=>x.key===key).forEach(x=>{for(let t=0;t<x.times;t++)xml=ataInsertCols(xml,x.at,x.n,x.whole);});
+    put(p,ataBandCells(ataPatchSheet(xml,build.cells[key]),bands.filter(b=>b.key===key),ATA_FIRST_ROW,ATA_FIRST_ROW+Math.min(build.roster.length,ATA_MAX_ROWS)-1,bandIds));
   });
   // Block headings run over two lines: let that one header style wrap.
   let st=get("/xl/styles.xml");
@@ -9106,6 +9275,7 @@ function ataFill(tpl,build){
   return XLSX.CFB.write(cfb,{fileType:"zip",type:"array",compression:true});
 }
 function ataFileName(build){
+  if(build.cal)return"Program Attendance Form "+ataCalSpan(build.cal,build.upto," to ")+".xlsx";
   const s=build.shown,last=Math.min(build.upto,s[s.length-1].blk);
   return"Program Attendance Form AY "+build.ay+"-"+String((build.ay+1)%100).padStart(2,"0")+" ("+(build.part?"Block "+s[0].blk+(last>s[0].blk?" to "+last:""):"to Block "+last)+").xlsx";
 }
@@ -9122,26 +9292,36 @@ async function ataDownload(build){
     const url=URL.createObjectURL(new Blob([bytes],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));
     const a=document.createElement("a");a.href=url;a.download=ataFileName(build);document.body.appendChild(a);a.click();a.remove();
     setTimeout(()=>URL.revokeObjectURL(url),4000);
-    logActivity("export_ata","mm_attendance",null,{academic_year:build.ay,upto_block:build.upto,file:ataFileName(build)});
+    logActivity("export_ata","mm_attendance",null,{academic_year:build.ay,calendar_year:build.cal||null,upto_block:build.upto,file:ataFileName(build)});
     set({ataBusy:null});
     showToast("Downloaded: "+ataFileName(build));
   }catch(e){set({ataBusy:null,ataErr:e.message||String(e)});}
 }
 function renderAtaModal(){
   if(!STATE.ataOpen||!ataCanExport())return null;
-  const ay=CURRENT_ACADEMIC_YEAR,blocks=ataBlocks(ay),today=ayISO(new Date());
+  const ay=CURRENT_ACADEMIC_YEAR,today=ayISO(new Date());
+  const ayName=y=>y+"-"+String((y+1)%100).padStart(2,"0");
+  const calYears=ataCalYears(today),cal=calYears.includes(STATE.ataCal)?STATE.ataCal:null;
+  const blocks=cal?ataCalBlocks(cal):ataBlocks(ay);
+  // Exam days of the earlier academic year are read from its quiz marks, which load on demand.
+  const needPast=!!cal&&cal-1===CURRENT_ACADEMIC_YEAR-1&&QUIZ_PAST.ay!==cal-1;
+  if(needPast&&QUIZ_PAST.state==="idle")loadQuizPast(cal-1);
+  // The rule for residents with no mark reads the master rota, which also loads on demand.
+  if(HIST_ROTA_STATE==="idle")loadRotaHistory();
+  const quizWait=(needPast&&QUIZ_PAST.state!=="error")||HIST_ROTA_STATE==="loading"||HIST_ROTA_STATE==="idle";
   const started=blocks.filter(b=>b.start<=today);
-  const upto=Math.min(STATE.ataBlock||ataDefaultBlock(),started.length||1);
-  const plan=ataPlan(ay,upto,today),build=plan.parts[0];
+  const upto=Math.min(STATE.ataBlock||(cal?started.length:ataDefaultBlock()),started.length||1);
+  const plan=ataPlan(ay,upto,today,cal),build=plan.parts[0];
   const I=plan.issues,last=build.blocks[upto-1];
   const long=[].concat(...plan.parts.map(p=>p.longBlocks)),second=plan.parts[1]||null;
   const NUM=["","one","two","three","four","five","six","seven","eight"];
   const close=()=>set({ataOpen:false,ataErr:null});
   const INK="#1F1A12",INK55="#5C5345",INK40="#6E6455",RULE="rgba(31,26,18,.1)",ACC="#a94e2c",OK="#26523A";
-  const go=(mod,blk)=>{const s={ataOpen:false,mod};if(mod==="quiz"){}else if(mod==="morning"){s.mmTab="attendance";s.mmBlock=blk;s.mmAY=ay;}else{s.teachTab="attendance";s.teachBlock=blk;s.teachAY=ay;}set(s);};
+  // The attendance maps hold one year at a time, so they are rebuilt before the page opens.
+  const go=(mod,blk,y)=>{const s={ataOpen:false,mod};if(mod==="quiz"){s.quizAY=y||ay;}else if(mod==="morning"){s.mmTab="attendance";s.mmBlock=blk;s.mmAY=y||ay;}else{s.teachTab="attendance";s.teachBlock=blk;s.teachAY=y||ay;}Object.assign(STATE,s);buildAttendanceMaps();render();};
   const count=k=>plan.parts.reduce((n,p)=>n+Object.keys(p.grid[k]).length,0);
   const busy=STATE.ataBusy!=null;
-  const dl=(b,label)=>el("button",{cls:"sbtn primary",...(busy?{disabled:""}:{}),onClick:()=>ataDownload(b)},busy&&STATE.ataBusy===b.part?"Preparing\u2026":label);
+  const dl=(b,label)=>el("button",{cls:"sbtn primary",...(busy||quizWait?{disabled:""}:{}),onClick:()=>ataDownload(b)},busy&&STATE.ataBusy===b.part?"Preparing\u2026":label);
   // One line of the check list: a heading with its count, then the sessions under it.
   function group(title,list,row,empty){
     const n=list.length;
@@ -9158,7 +9338,7 @@ function renderAtaModal(){
     el("span",{st:{width:"118px",flexShrink:"0",fontVariantNumeric:"tabular-nums",color:INK}},ataDayLong(x.date)),
     el("span",{st:{flex:"1",minWidth:"0"}},(x.topic||"No topic")+(x.why?" \u2014 "+x.why:"")+(x.blank?" \u2014 "+x.blank+" resident"+(x.blank>1?"s":"")+" with no mark":"")),
     el("button",{st:{background:"none",border:"0",padding:"0",color:ACC,fontSize:".84rem",fontWeight:"600",cursor:"pointer",flexShrink:"0",textDecoration:"underline",textUnderlineOffset:"3px"},
-      onClick:()=>go(mod||(x.what==="Academic day"?"teaching":"morning"),x.blk)},mod==="quiz"?"Quiz marks":"Open")
+      onClick:()=>go(mod||(x.what==="Academic day"?"teaching":"morning"),x.blk,x.ay)},mod==="quiz"?"Quiz marks":"Open")
   );
   const problems=I.mm.length+I.exam.length+I.ad.length+I.special.length+I.noName.length+I.noCol.length+I.tooMany;
   return el("div",{cls:"modal-overlay",onClick:e=>{if(e.target===e.currentTarget)close();}},
@@ -9171,16 +9351,23 @@ function renderAtaModal(){
         el("button",{cls:"modal-close",onClick:close,"aria-label":"Close"},"\u00d7")
       ),
       el("div",{st:{fontSize:".84rem",color:INK55,lineHeight:"1.55",marginBottom:"20px"}},
-        "Fills the hospital's own Excel template for AY "+ay+"-"+String((ay+1)%100).padStart(2,"0")+", one column per rota block, from Block 1 to the end of the block you choose."),
+        cal?"Fills the hospital's own Excel template for "+ataCalSpan(cal)+", one column per rota block: Blocks "+blocks.filter(b=>b.ay===cal-1).map(b=>b.blk).filter((x,i,a)=>i===0||i===a.length-1).join("\u2013")+" of "+ayName(cal-1)+", then Blocks "+blocks.filter(b=>b.ay===cal).map(b=>b.blk).filter((x,i,a)=>i===0||i===a.length-1).join("\u2013")+" of "+ayName(cal)+"."
+           :"Fills the hospital's own Excel template for AY "+ayName(ay)+", one column per rota block, from Block 1 to the end of the block you choose."),
+      calYears.length?el("div",{st:{display:"flex",alignItems:"center",gap:"12px",marginBottom:"10px",flexWrap:"wrap"}},
+        el("label",{for:"ata_period",st:{fontSize:".84rem",fontWeight:"600",color:INK55,width:"146px"}},"Period"),
+        el("select",{id:"ata_period",st:{width:"auto",minWidth:"250px",fontSize:".84rem",padding:"8px 10px"},onChange:e=>set({ataCal:Number(e.target.value)||null,ataBlock:null,ataErr:null})},
+          el("option",{value:"",...(cal?{}:{selected:""})},"Academic year "+ayName(ay)),
+          ...calYears.map(c=>el("option",{value:String(c),...(c===cal?{selected:""}:{})},"Year "+c+" \u00b7 "+ataCalSpan(c))))
+      ):null,
       el("div",{st:{display:"flex",alignItems:"center",gap:"12px",marginBottom:"8px",flexWrap:"wrap"}},
-        el("label",{for:"ata_blk",st:{fontSize:".84rem",fontWeight:"600",color:INK55}},"Fill up to the end of"),
+        el("label",{for:"ata_blk",st:{fontSize:".84rem",fontWeight:"600",color:INK55,...(calYears.length?{width:"146px"}:{})}},"Fill up to the end of"),
         el("select",{id:"ata_blk",st:{width:"auto",minWidth:"250px",fontSize:".84rem",padding:"8px 10px"},onChange:e=>set({ataBlock:Number(e.target.value),ataErr:null})},
-          ...started.map(b=>el("option",{value:String(b.blk),...(b.blk===upto?{selected:""}:{})},
-            "Block "+b.blk+" \u00b7 "+ataDay(b.start)+" \u2013 "+ataDay(b.end)+" "+b.end.slice(0,4)+(b.end>=today?" (in progress)":""))))
+          ...started.map(b=>el("option",{value:String(b.seq),...(b.seq===upto?{selected:""}:{})},
+            "Block "+b.blk+(cal?" of "+ayName(b.ay):"")+" \u00b7 "+ataDay(b.start)+" \u2013 "+ataDay(b.end)+" "+b.end.slice(0,4)+(b.end>=today?" (in progress)":""))))
       ),
       el("div",{st:{fontSize:".84rem",color:INK55,lineHeight:"1.55",marginBottom:"18px"}},
         plan.roster.length+" residents \u00b7 "+count("mr")+" morning reports held \u00b7 "+count("ad")+" academic days \u00b7 "+count("jc")+" journal club \u00b7 "+count("gr")+" grand rounds \u00b7 "+count("mm")+" M&M"+
-        (last.end>=today?" \u00b7 Block "+upto+" is filled to today":"")),
+        (last.end>=today?" \u00b7 Block "+last.blk+" is filled to today":"")+(quizWait?" \u00b7 reading the rota and last year's quiz marks\u2026":"")),
       el("div",{st:{fontSize:".68rem",fontWeight:"700",letterSpacing:".08em",textTransform:"uppercase",color:INK55,marginBottom:"8px"}},"Check before you download"),
       group("Morning meetings with no attendance marked",I.mm,sess("morning")),
       group("Exam days with no quiz marks yet",I.exam,sess("quiz")),
@@ -9191,9 +9378,11 @@ function renderAtaModal(){
       I.tooMany?el("div",{st:{padding:"14px 0",borderTop:"1px solid "+RULE,fontSize:".84rem",color:ACC,fontWeight:"600"}},"The template has "+ATA_MAX_ROWS+" rows; the last "+I.tooMany+" residents do not fit."):null,
       el("div",{st:{padding:"14px 0 0",borderTop:"1px solid "+RULE,fontSize:".84rem",color:INK40,lineHeight:"1.6"}},
         [I.derived.length?I.derived.length+" exam day"+(I.derived.length>1?"s":"")+" read from the quiz marks ("+I.derived.map(x=>ataDay(x.date)).join(", ")+").":"",
-         I.partial.length?I.partial.length+" marked session"+(I.partial.length>1?"s":"")+" where one or more residents have no mark; those cells stay empty.":"",
+         I.partial.length?I.partial.length+" marked session"+(I.partial.length>1?"s":"")+" where one or more residents have no mark. Those "+(I.fill.A+I.fill.E+I.fill.O)+" cells are written by the master rota: "+I.fill.E+" excused (elective, clinic, Cardiology, ICU, Emergency), "+I.fill.O+" EL (leave or outside rotation), "+I.fill.A+" absent.":"",
          long.map(b=>"Block "+b.blk+" runs "+(NUM[b.weeks]||b.weeks)+" weeks, so the form gets "+(b.weeks-ATA_WEEKS>1?"extra week columns":"a Week 5 column")+" for that block only.").join(" "),
          second?"The template holds 12 blocks, so Block "+second.shown[0].blk+" is saved as a second file.":"",
+         cal?"Each resident is listed once, at the level held when the period ends; residents who graduated in October "+cal+" are listed last, in their own group.":"",
+         build.bands.length?"Ramadan, Eid vacation and the exam preparation course are shown as shaded bands across the residents' rows.":"",
          "Late is written P. Outside rotation and leave are written EL. Arab Board trainees are left out. The ID column is left empty."].filter(Boolean).join(" ")),
       STATE.ataErr?el("div",{cls:"alert-red",st:{marginTop:"14px",fontSize:".84rem"}},STATE.ataErr):null,
       el("div",{st:{display:"flex",alignItems:"center",gap:"10px",marginTop:"22px",flexWrap:"wrap"}},
