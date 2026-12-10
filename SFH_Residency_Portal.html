@@ -9063,6 +9063,13 @@ function ataBuild(o){
         else iss.mm.push(item(s,"Morning meeting"));
       }else if(!codes)iss.ad.push(item(s,"Academic day"));
       else{
+        // An exam day that is only partly marked: a resident with a quiz mark and no attendance
+        // mark was there. Marks entered by hand are left as they are.
+        const qz=isMM?quizzes.find(q=>q.date===s.session_date&&Object.keys(q.sc||{}).length):null;
+        if(qz){
+          const sat=roster.filter(r=>!codes[r.id]&&inYear(r,s.academic_year)&&qz.sc[r.id]!==undefined&&qz.sc[r.id]!==null);
+          if(sat.length){codes=Object.assign({},codes);sat.forEach(r=>{codes[r.id]="P";});}
+        }
         const f=fillBlank(s,b,codes);
         if(f.n){iss.partial.push(Object.assign(item(s,isMM?"Morning meeting":"Academic day"),{blank:f.n}));codes=f.out;}
       }
