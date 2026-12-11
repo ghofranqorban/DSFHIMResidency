@@ -9696,7 +9696,7 @@ function renderQuiz(){
         el("div",{cls:"flex-gap",st:{flexWrap:"wrap",gap:"12px"}},
           el("div",{st:{flex:"1"}},
             el("div",{cls:"name"},selQ.title),
-            el("div",{cls:"sub"},(isPast?ayLabel(qAY)+" · Block "+selQ.block+" · ":"")+fmtDate(selQ.date)+" · Max score: "+selQ.max+" · "+enteredCount+"/"+vr.length+" entered")
+            el("div",{cls:"sub"},(isPast?ayLabel(qAY)+" · ":"")+"Block "+selQ.block+" · "+fmtDate(selQ.date)+" · Max score: "+selQ.max+" · "+enteredCount+"/"+vr.length+" entered")
           ),
           canEdit()?el("label",{cls:"flex-gap",st:{cursor:"pointer",fontSize:".84rem",alignItems:"center"}},
             el("input",{type:"checkbox",...(selQ.published?{checked:""}:{}),onChange:e=>{
@@ -9711,6 +9711,22 @@ function renderQuiz(){
                   if(error){selQ.published=!on;render();showToast("Could not save: "+error.message,"warning");}
                 },on?"Publish":"Unpublish",on?"primary":"warn");
             }}), "Published" ):null,
+          // The block decides where the marks count (KPI by block, Best Resident quarter). A quiz
+          // postponed into a later block can be filed under the block it belongs to; the date stays.
+          canEdit()?el("div",null,
+            el("div",{cls:"lbl",st:{marginBottom:"4px"}},"Counts in"),
+            el("select",{"aria-label":"Block this quiz counts in",st:{fontSize:".82rem"},onChange:e=>{
+              const to=parseInt(e.target.value),from=selQ.block;e.target.value=String(from);
+              if(!to||to===from)return;
+              showConfirm('Move "'+selQ.title+'" from Block '+from+' to Block '+to+'? Its marks will count under Block '+to+' in KPI and Best Resident. The date stays '+fmtDate(selQ.date)+'.',async()=>{
+                selQ.block=to;render();
+                const{error}=await sb.from("quizzes").update({block_number:to}).eq("id",selQ.id);
+                if(error){selQ.block=from;render();showToast("Could not save: "+error.message,"warning");}
+              },"Move to Block "+to,"primary");
+            }},
+              ...ROTA_PERIODS.map((_,i)=>el("option",{value:String(i+1),...(selQ.block===i+1?{selected:""}:{})},"Block "+(i+1)+" · "+blockLabel(i+1,qAY)))
+            )
+          ):null,
           canEdit()?el("div",null,
             el("div",{cls:"lbl",st:{marginBottom:"4px"}},"Assessor"),
             el("select",{st:{fontSize:".82rem"},onChange:async e=>{selQ.assigned_mentor_id=e.target.value?parseInt(e.target.value):null;render();await sb.from("quizzes").update({assigned_mentor_id:selQ.assigned_mentor_id}).eq("id",selQ.id);}},
