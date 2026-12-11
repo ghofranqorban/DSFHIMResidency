@@ -9722,7 +9722,7 @@ async function quizSaveAttendance(p,q){
   const{error}=await sb.from("mm_attendance").upsert(p.rows,{onConflict:"session_id,resident_id"});
   if(error){showToast("Could not save attendance: "+error.message,"warning");return false;}
   logActivity("att_mm_from_quiz","mm_attendance",p.s.id,{quiz:q.title,session_date:p.s.session_date,written:p.rows.length});
-  showToast("Attendance for "+fmtDate(q.date)+" written for "+p.rows.length+" resident"+(p.rows.length!==1?"s":"")+".");
+  showToast("Attendance for "+fmtDate(q.date)+" written for "+p.rows.length+" resident"+(p.rows.length!==1?"s":"")+".","success");
   await loadSchedules();
   return true;
 }
@@ -9876,7 +9876,7 @@ function renderQuiz(){
                   render();
                   const{error}=await sb.from("quiz_scores").upsert(toSave,{onConflict:"quiz_id,resident_id"});
                   if(error){showToast("Could not save: "+error.message,"warning");return;}
-                  showToast(matched+" score"+(matched!==1?"s":"")+" imported."+( skipped.length?" Could not match: "+skipped.join(", "):""));
+                  showToast(matched+" score"+(matched!==1?"s":"")+" imported."+( skipped.length?" Could not match: "+skipped.join(", "):""),skipped.length?"warning":"success");
                 },"Import marks","primary");
               };
               reader.readAsArrayBuffer(file);
