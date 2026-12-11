@@ -9645,6 +9645,52 @@ function quizAYBar(sel,forResident){
       forResident?"You are looking at "+ayLabel(sel)+". Only published quizzes are shown."
         :"You are looking at "+ayLabel(sel)+". Marks you change here count toward that year\u2019s Best Resident quarters."));
 }
+// Exam-day attendance written into the morning meeting of the quiz day, so that KPI counts the
+// day like any other (PD, 11 Dec 2026). Same reading as the ATA export (ataExamCodes): a mark =
+// present; a mark ticked "sat late" or no mark = absent, or outside rotation when the marked
+// meetings just before and after both say so. A mark already recorded for that meeting is kept.
+// Returns null when there is no meeting on the quiz day or the quiz has no marks.
+function quizAttPlan(q,roster){
+  const s=MM_SESSIONS.find(x=>x.session_date===q.date);
+  if(!s)return null;
+  const marks=ataMarks(MM_ATT_RAW),has=id=>!!(marks[id]&&Object.keys(marks[id]).length);
+  const marked=MM_SESSIONS.filter(x=>x.id!==s.id&&has(x.id)).slice().sort((a,b)=>a.session_date.localeCompare(b.session_date)||a.id-b.id);
+  const codes=ataExamCodes(s,roster,marks,marked,[q]);
+  if(!codes)return null;
+  const have=marks[s.id]||{},late=q.late||{};
+  const out={s,rows:[],n:{P:0,late:0,none:0,O:0,kept:0}};
+  roster.forEach(r=>{
+    if(have[r.id]){out.n.kept++;return;}
+    const c=codes[r.id],sat=q.sc[r.id]!==undefined&&q.sc[r.id]!==null;
+    if(c==="P")out.n.P++;else if(c==="O")out.n.O++;else if(sat&&late[r.id])out.n.late++;else out.n.none++;
+    out.rows.push({session_id:s.id,resident_id:r.id,status:c,comment:sat&&late[r.id]?"Sat the quiz later":null,marked_by:STATE.user?.profileId||null});
+  });
+  return out;
+}
+// What quizAttPlan would write, in words, for a confirmation.
+function quizAttSummary(p,q){
+  const n=p.n,pl=(k,w)=>k+" "+w+(k!==1?"s":""),abs=n.late+n.none;
+  const why=[n.late?n.late+" sat late":"",n.none?n.none+" with no mark":""].filter(Boolean).join(", ");
+  return n.P+" present, "+abs+" absent"+(why?" ("+why+")":"")+", "+n.O+" outside rotation."
+    +(n.kept?" "+pl(n.kept,"mark")+" already recorded "+(n.kept!==1?"are":"is")+" kept.":"");
+}
+async function quizSaveAttendance(p,q){
+  const{error}=await sb.from("mm_attendance").upsert(p.rows,{onConflict:"session_id,resident_id"});
+  if(error){showToast("Could not save attendance: "+error.message,"warning");return false;}
+  logActivity("att_mm_from_quiz","mm_attendance",p.s.id,{quiz:q.title,session_date:p.s.session_date,written:p.rows.length});
+  showToast("Attendance for "+fmtDate(q.date)+" written for "+p.rows.length+" resident"+(p.rows.length!==1?"s":"")+".");
+  await loadSchedules();
+  return true;
+}
+// The button on the quiz page: for marks entered after the quiz was published.
+function quizWriteAttendance(q,roster){
+  const p=quizAttPlan(q,roster);
+  if(!p)return;
+  if(!p.rows.length){showToast("Nothing to write: attendance for "+fmtDate(q.date)+" is already recorded.","warning");return;}
+  showConfirm("Write morning meeting attendance for "+fmtDate(q.date)+" from these marks? "+quizAttSummary(p,q)
+    +" This counts in KPI attendance. It can be corrected afterwards on the Morning Meeting page.",
+    ()=>quizSaveAttendance(p,q),"Write attendance","primary");
+}
 // "Sat late": the resident took the quiz after the day. The mark counts in full; attendance for
 // the quiz day is not read from it (see ataExamCodes).
 async function quizSetLate(q,rid,on){
@@ -9687,6 +9733,7 @@ function renderQuiz(){
     const canEditQuiz=globalQuizEdit; // kept for header controls; per-row uses canEditQuizRow()
     const assignedMentor=selQ.assigned_mentor_id?consultById(selQ.assigned_mentor_id):null;
     const enteredCount=vr.filter(r=>selQ.sc[r.id]!=null).length;
+    const attPlan=canEdit()?quizAttPlan(selQ,vr):null;
     return el("div",{cls:"content"},
       el("div",{st:{marginBottom:"24px"}},
         el("button",{st:{background:"none",border:"none",color:"#c96a4a",cursor:"pointer",fontSize:".82rem",fontWeight:"600",padding:"0",marginBottom:"12px",display:"flex",alignItems:"center",gap:"4px"},onClick:()=>set({quizSelQuiz:null})},"← All Quizzes"),
@@ -9702,13 +9749,17 @@ function renderQuiz(){
             el("input",{type:"checkbox",...(selQ.published?{checked:""}:{}),onChange:e=>{
               // Publishing shows the marks to residents and starts counting them, so it asks first.
               const on=e.target.checked;e.target.checked=selQ.published;
+              // Publishing also writes the quiz day's morning meeting attendance from the marks.
+              const ap=on?quizAttPlan(selQ,vr):null,writes=!!(ap&&ap.rows.length);
               showConfirm(on
                 ?'Publish "'+selQ.title+'"? '+enteredCount+' of '+vr.length+' marks are entered. Each resident will see their own mark and the top places, and the marks will count towards KPI and Best Resident.'
+                  +(writes?' Morning meeting attendance for '+fmtDate(selQ.date)+' will be written from the marks: '+quizAttSummary(ap,selQ):'')
                 :'Unpublish "'+selQ.title+'"? Residents will no longer see it, and its marks will stop counting towards KPI and Best Resident.',
                 async()=>{
                   selQ.published=on;render();
                   const{error}=await sb.from("quizzes").update({published:on}).eq("id",selQ.id);
-                  if(error){selQ.published=!on;render();showToast("Could not save: "+error.message,"warning");}
+                  if(error){selQ.published=!on;render();showToast("Could not save: "+error.message,"warning");return;}
+                  if(writes)await quizSaveAttendance(ap,selQ);
                 },on?"Publish":"Unpublish",on?"primary":"warn");
             }}), "Published" ):null,
           // The block decides where the marks count (KPI by block, Best Resident quarter). A quiz
@@ -9746,7 +9797,8 @@ function renderQuiz(){
       el("div",{cls:"card"},
         el("div",{cls:"flex-gap",st:{marginBottom:"12px",alignItems:"center"}},
           el("span",{cls:"card-title",st:{margin:"0"}},"Resident Marks"),
-          canEditQuiz?el("label",{cls:"sbtn ghost",st:{fontSize:".78rem",cursor:"pointer",marginLeft:"auto"}}, " Import Excel",
+          attPlan?el("button",{cls:"sbtn ghost",st:{fontSize:".78rem",marginLeft:"auto"},title:"Morning meeting of "+fmtDate(selQ.date)+(attPlan.s.topic?": "+attPlan.s.topic:""),onClick:()=>quizWriteAttendance(selQ,vr)},"Write attendance from marks"):null,
+          canEditQuiz?el("label",{cls:"sbtn ghost",st:{fontSize:".78rem",cursor:"pointer",marginLeft:attPlan?"0":"auto"}}, " Import Excel",
             el("input",{type:"file",accept:".xlsx,.xls",st:{display:"none"},onChange:e=>{
               const file=e.target.files[0];if(!file)return;
               const reader=new FileReader();
