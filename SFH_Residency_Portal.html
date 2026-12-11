@@ -2035,12 +2035,14 @@ async function loadQuizzes(){
   ]);
   if(qerr){console.warn("quizzes load error (table may not exist yet)",qerr.message);QUIZZES_LOAD_ERR=qerr.message;return;}
   QUIZZES_LOAD_ERR=null;
-  const scByQuiz={};
+  // late = marks of residents who sat the quiz after the day (quiz_scores.sat_late).
+  const scByQuiz={},lateByQuiz={};
   (scdata||[]).forEach(s=>{
     if(!scByQuiz[s.quiz_id])scByQuiz[s.quiz_id]={};
     scByQuiz[s.quiz_id][s.resident_id]=s.score;
+    if(s.sat_late)(lateByQuiz[s.quiz_id]=lateByQuiz[s.quiz_id]||{})[s.resident_id]=true;
   });
-  QUIZZES=(qdata||[]).map(q=>({id:q.id,title:q.title,date:q.date,block:q.block_number,max:q.max_score,published:q.published,assigned_mentor_id:q.assigned_mentor_id,sc:scByQuiz[q.id]||{}}));
+  QUIZZES=(qdata||[]).map(q=>({id:q.id,title:q.title,date:q.date,block:q.block_number,max:q.max_score,published:q.published,assigned_mentor_id:q.assigned_mentor_id,sc:scByQuiz[q.id]||{},late:lateByQuiz[q.id]||{}}));
 }
 let LEAVE_DATA={};
 function buildLeaveData(){
@@ -8965,7 +8967,9 @@ function ataCalRoster(cal){
 }
 // Marks per session: {sessionId:{residentId:status}}.
 function ataMarks(raw){const m={};raw.forEach(a=>{if(!a.status)return;(m[a.session_id]=m[a.session_id]||{})[a.resident_id]=a.status;});return m;}
-// An exam day with no attendance marked. A resident with a quiz mark was present. One with no
+// An exam day with no attendance marked. A resident with a quiz mark was present. A mark ticked
+// "sat late" (the quiz was taken after the day) does not count here: for attendance that
+// resident is read as one with no mark (PD, 11 Dec 2026). One with no
 // mark was absent, unless the marked morning meetings just before and just after both have
 // them outside rotation, in which case they stay outside. Returns null where the day has no
 // quiz marks to read.
@@ -8976,7 +8980,7 @@ function ataExamCodes(s,roster,marks,marked,quizzes){
   marked.forEach(x=>{if(x.session_date<s.session_date)prev=x;else if(x.session_date>s.session_date&&!next)next=x;});
   const out={};
   roster.forEach(r=>{
-    if(quiz.sc[r.id]!==undefined&&quiz.sc[r.id]!==null){out[r.id]="P";return;}
+    if(quiz.sc[r.id]!==undefined&&quiz.sc[r.id]!==null&&!(quiz.late||{})[r.id]){out[r.id]="P";return;}
     const away=(prev||next)&&(!prev||marks[prev.id][r.id]==="O")&&(!next||marks[next.id][r.id]==="O");
     out[r.id]=away?"O":"A";
   });
@@ -9064,10 +9068,10 @@ function ataBuild(o){
       }else if(!codes)iss.ad.push(item(s,"Academic day"));
       else{
         // An exam day with attendance marked: a resident with a quiz mark was there, whatever
-        // attendance mark they were given (PD, 10 Dec 2026).
+        // attendance mark they were given (PD, 10 Dec 2026). Not so for a mark ticked "sat late".
         const qz=isMM?quizzes.find(q=>q.date===s.session_date&&Object.keys(q.sc||{}).length):null;
         if(qz){
-          const sat=roster.filter(r=>codes[r.id]!=="P"&&codes[r.id]!=="L"&&inYear(r,s.academic_year)&&qz.sc[r.id]!==undefined&&qz.sc[r.id]!==null);
+          const sat=roster.filter(r=>codes[r.id]!=="P"&&codes[r.id]!=="L"&&inYear(r,s.academic_year)&&qz.sc[r.id]!==undefined&&qz.sc[r.id]!==null&&!(qz.late||{})[r.id]);
           if(sat.length){codes=Object.assign({},codes);sat.forEach(r=>{codes[r.id]="P";});}
         }
         const f=fillBlank(s,b,codes);
@@ -9556,9 +9560,10 @@ async function loadQuizPast(ay){
   }
   if(error||serr){QUIZ_PAST={ay:null,list:[],state:"error"};showToast("Could not load last year's quizzes: "+(error||serr).message);render();return;}
   const by={};
-  sc.forEach(x=>{if(!by[x.quiz_id])by[x.quiz_id]={};by[x.quiz_id][x.resident_id]=x.score;});
+  const late={};
+  sc.forEach(x=>{if(!by[x.quiz_id])by[x.quiz_id]={};by[x.quiz_id][x.resident_id]=x.score;if(x.sat_late)(late[x.quiz_id]=late[x.quiz_id]||{})[x.resident_id]=true;});
   QUIZ_PAST={ay,state:"ready",list:(qd||[]).map(q=>({id:q.id,title:q.title,date:q.date,block:q.block_number,max:q.max_score,
-    published:q.published,assigned_mentor_id:q.assigned_mentor_id,sc:by[q.id]||{}}))};
+    published:q.published,assigned_mentor_id:q.assigned_mentor_id,sc:by[q.id]||{},late:late[q.id]||{}}))};
   render();
 }
 function quizList(){return quizAY()===CURRENT_ACADEMIC_YEAR?QUIZZES:(QUIZ_PAST.ay===quizAY()?QUIZ_PAST.list:[]);}
@@ -9640,6 +9645,16 @@ function quizAYBar(sel,forResident){
       forResident?"You are looking at "+ayLabel(sel)+". Only published quizzes are shown."
         :"You are looking at "+ayLabel(sel)+". Marks you change here count toward that year\u2019s Best Resident quarters."));
 }
+// "Sat late": the resident took the quiz after the day. The mark counts in full; attendance for
+// the quiz day is not read from it (see ataExamCodes).
+async function quizSetLate(q,rid,on){
+  q.late=q.late||{};
+  if(on)q.late[rid]=true;else delete q.late[rid];
+  render();
+  const{error}=await sb.from("quiz_scores").update({sat_late:on}).eq("quiz_id",q.id).eq("resident_id",rid);
+  if(error){if(on)delete q.late[rid];else q.late[rid]=true;render();showToast("Could not save: "+error.message,"warning");}
+}
+function quizLateTag(){return el("span",{cls:"bdg",st:{background:"#F4E7C5",color:"#6B4E10"}},"Sat late");}
 function renderQuiz(){
   const u=STATE.user;
   if(QUIZZES_LOAD_ERR)return el("div",{cls:"content"},
@@ -9684,7 +9699,18 @@ function renderQuiz(){
             el("div",{cls:"sub"},(isPast?ayLabel(qAY)+" · Block "+selQ.block+" · ":"")+fmtDate(selQ.date)+" · Max score: "+selQ.max+" · "+enteredCount+"/"+vr.length+" entered")
           ),
           canEdit()?el("label",{cls:"flex-gap",st:{cursor:"pointer",fontSize:".84rem",alignItems:"center"}},
-            el("input",{type:"checkbox",...(selQ.published?{checked:""}:{}),onChange:async e=>{selQ.published=e.target.checked;render();await sb.from("quizzes").update({published:selQ.published}).eq("id",selQ.id);}}), "Published" ):null,
+            el("input",{type:"checkbox",...(selQ.published?{checked:""}:{}),onChange:e=>{
+              // Publishing shows the marks to residents and starts counting them, so it asks first.
+              const on=e.target.checked;e.target.checked=selQ.published;
+              showConfirm(on
+                ?'Publish "'+selQ.title+'"? '+enteredCount+' of '+vr.length+' marks are entered. Each resident will see their own mark and the top places, and the marks will count towards KPI and Best Resident.'
+                :'Unpublish "'+selQ.title+'"? Residents will no longer see it, and its marks will stop counting towards KPI and Best Resident.',
+                async()=>{
+                  selQ.published=on;render();
+                  const{error}=await sb.from("quizzes").update({published:on}).eq("id",selQ.id);
+                  if(error){selQ.published=!on;render();showToast("Could not save: "+error.message,"warning");}
+                },on?"Publish":"Unpublish",on?"primary":"warn");
+            }}), "Published" ):null,
           canEdit()?el("div",null,
             el("div",{cls:"lbl",st:{marginBottom:"4px"}},"Assessor"),
             el("select",{st:{fontSize:".82rem"},onChange:async e=>{selQ.assigned_mentor_id=e.target.value?parseInt(e.target.value):null;render();await sb.from("quizzes").update({assigned_mentor_id:selQ.assigned_mentor_id}).eq("id",selQ.id);}},
@@ -9727,19 +9753,25 @@ function renderQuiz(){
                   const score=parseFloat(rawScore);
                   if(isNaN(score))return;
                   const res=(isPast?vr:RESIDENTS).find(r=>r.name.toLowerCase().includes(rawName.toLowerCase())||rawName.toLowerCase().includes(r.name.toLowerCase().split(" ").pop()));
-                  if(res){selQ.sc[res.id]=Math.min(score,selQ.max);toSave.push({quiz_id:selQ.id,resident_id:res.id,score:Math.min(score,selQ.max),entered_by:STATE.user?.profileId||null});matched++;}
+                  if(res){toSave.push({quiz_id:selQ.id,resident_id:res.id,score:Math.min(score,selQ.max),entered_by:STATE.user?.profileId||null});matched++;}
                   else skipped.push(rawName);
                 });
                 e.target.value="";
-                render();
-                if(toSave.length)await sb.from("quiz_scores").upsert(toSave,{onConflict:"quiz_id,resident_id"});
-                const msg=matched+" score"+(matched!==1?"s":"")+" imported."+( skipped.length?" Could not match: "+skipped.join(", "):"");
-                showToast(msg);
+                if(!toSave.length){showToast("No marks found in this file."+(skipped.length?" Could not match: "+skipped.join(", "):""),"warning");return;}
+                const over=toSave.filter(x=>selQ.sc[x.resident_id]!=null&&selQ.sc[x.resident_id]!==x.score).length;
+                showConfirm("Import "+matched+" mark"+(matched!==1?"s":"")+" into \""+selQ.title+"\"?"+(over?" "+over+" mark"+(over!==1?"s":"")+" already entered will be replaced.":"")+(skipped.length?" Could not match: "+skipped.join(", ")+".":"")+(selQ.published?" This quiz is published, so the marks show to residents at once.":""),async()=>{
+                  toSave.forEach(x=>{selQ.sc[x.resident_id]=x.score;});
+                  render();
+                  const{error}=await sb.from("quiz_scores").upsert(toSave,{onConflict:"quiz_id,resident_id"});
+                  if(error){showToast("Could not save: "+error.message,"warning");return;}
+                  showToast(matched+" score"+(matched!==1?"s":"")+" imported."+( skipped.length?" Could not match: "+skipped.join(", "):""));
+                },"Import marks","primary");
               };
               reader.readAsArrayBuffer(file);
             }})
           ):null
         ),
+        canEditQuiz?el("div",{cls:"sh",st:{marginBottom:"12px",maxWidth:"62ch"}},"Click On time to change it to Sat late for a resident who took the quiz after the day. The mark counts in full; that resident is not counted as attending on the quiz day."):null,
         canEditQuiz?null:el("div",{cls:"sh",st:{marginBottom:"10px",color:"#A47A28"}},"View only — marks are locked to the assigned assessor."),
         el("div",{cls:"tbl-wrap"},
           el("table",null,
@@ -9756,6 +9788,7 @@ function renderQuiz(){
                 const sc=selQ.sc[r.id];
                 const pct=sc!=null?Math.round(sc/selQ.max*100):null;
                 const canEditRow=globalQuizEdit||canEditKPI(r.id);
+                const isLate=sc!=null&&!!(selQ.late||{})[r.id];
                 return el("tr",null,
                   el("td",{cls:"sticky-col"},el("div",{cls:"flex-gap"},avEl(r),el("span",{cls:"name",st:{fontSize:".84rem"}},r.name),chiefBadge(r.id))),
                   el("td",null,levelBadge(r.level)),
@@ -9766,12 +9799,33 @@ function renderQuiz(){
                           onChange:async e=>{
                             const v=e.target.value;
                             const score=v===""?undefined:Math.min(parseInt(v)||0,selQ.max);
-                            selQ.sc[r.id]=score;render();
-                            if(score===undefined){await sb.from("quiz_scores").delete().eq("quiz_id",selQ.id).eq("resident_id",r.id);}
-                            else{await sb.from("quiz_scores").upsert({quiz_id:selQ.id,resident_id:r.id,score,entered_by:STATE.user?.profileId||null},{onConflict:"quiz_id,resident_id"});}
+                            const save=async()=>{
+                              selQ.sc[r.id]=score;if(score===undefined&&selQ.late)delete selQ.late[r.id];render();
+                              if(score===undefined){await sb.from("quiz_scores").delete().eq("quiz_id",selQ.id).eq("resident_id",r.id);}
+                              else{await sb.from("quiz_scores").upsert({quiz_id:selQ.id,resident_id:r.id,score,entered_by:STATE.user?.profileId||null},{onConflict:"quiz_id,resident_id"});}
+                            };
+                            // Every mark update asks first (PD, 11 Dec 2026).
+                            if(score===sc||(score===undefined&&sc==null))return;
+                            e.target.value=sc!=null?sc:"";
+                            const live=selQ.published?" This quiz is published, so the change shows to the resident and in KPI at once.":"";
+                            showConfirm(score===undefined
+                              ?"Remove "+r.name+"'s mark of "+sc+"/"+selQ.max+"?"+live
+                              :sc==null?"Enter "+score+" out of "+selQ.max+" for "+r.name+"?"+live
+                              :"Change "+r.name+"'s mark from "+sc+" to "+score+" out of "+selQ.max+"?"+live,
+                              save,score===undefined?"Remove mark":sc==null?"Save mark":"Change mark",score===undefined?"danger":"primary");
                           }
                         })
-                      :(sc!=null?el("b",null,sc):el("span",{cls:"sh"},"—"))
+                      :(sc!=null?el("b",null,sc):el("span",{cls:"sh"},"—")),
+                    sc==null?null
+                      :canEditRow
+                        ?el("button",{type:"button","aria-pressed":isLate?"true":"false",title:isLate?"Sat the quiz after the day. Click to undo.":"Mark as sat after the day",
+                            st:Object.assign({marginLeft:"8px",padding:"3px 10px",borderRadius:"20px",fontSize:".71rem",fontWeight:"700",cursor:"pointer",verticalAlign:"middle"},
+                              isLate?{background:"#F4E7C5",color:"#6B4E10",border:"1px solid #D9BE7A"}:{background:"transparent",color:"rgba(31,26,18,.62)",border:"1px dashed rgba(31,26,18,.3)"}),
+                            onClick:()=>showConfirm(isLate
+                              ?"Set "+r.name+" back to on time? Attendance on the quiz day will be read from this mark again."
+                              :"Mark "+r.name+" as sat late? The mark still counts in full, but "+r.name+" will not be counted as attending on the quiz day.",
+                              ()=>quizSetLate(selQ,r.id,!isLate),isLate?"Set on time":"Mark sat late","primary")},isLate?"Sat late":"On time")
+                        :(isLate?el("span",{st:{marginLeft:"8px"}},quizLateTag()):null)
                   ),
                   el("td",{st:{textAlign:"center"}},
                     pct!=null
@@ -9832,7 +9886,7 @@ function renderQuiz(){
           if(!blk){showToast("Choose the block this quiz was held in","warning");return;}
           const{data,error}=await sb.from("quizzes").insert({title:t,date:d,block_number:blk,max_score:m,published:false,assigned_mentor_id:mid?parseInt(mid):null,academic_year:qAY}).select().single();
           if(error){showToast("Could not save quiz: "+error.message);return;}
-          quizList().push({id:data.id,title:t,date:d,block:blk,max:m,published:false,assigned_mentor_id:mid?parseInt(mid):null,sc:{}});
+          quizList().push({id:data.id,title:t,date:d,block:blk,max:m,published:false,assigned_mentor_id:mid?parseInt(mid):null,sc:{},late:{}});
           set({quizShowAdd:false});
         }},"Save Quiz"),
         el("button",{cls:"sbtn ghost",onClick:()=>set({quizShowAdd:false})},"Cancel")
