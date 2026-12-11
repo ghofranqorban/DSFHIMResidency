@@ -1321,7 +1321,7 @@ const ROT_FIXED=["GIM/CTU","Night Duty","Elective","Annual Leave","Maternity Lea
 // (rotation_catalogue.own_oncall); this is the built-in set until that column exists.
 const ROT_OWN_ONCALL_DEFAULT=["Night Duty","Cardiology","ICU","Emergency Medicine","Elective"];
 let ROT_OWN_ONCALL=new Set(ROT_OWN_ONCALL_DEFAULT);
-// Rotations whose residents are outside rotation (O) for morning meeting attendance unless
+// Rotations whose residents are outside rotation (O) for morning meeting and Academic Day attendance unless
 // someone marks them otherwise (PD, 11 Dec 2026). Flagged per rotation in Control Centre > Lists
 // (rotation_catalogue.att_outside); this is the built-in set until that column exists.
 const ROT_ATT_OUT_DEFAULT=["Cardiology","ICU","Emergency Medicine","Elective"];
@@ -8659,12 +8659,17 @@ function renderTeachEntryForm(blk,sessions){
   let selSession=sessions.find(s=>s.session_date===todayStrT)?.session_date||sessions[0]?.session_date;
   let attMap={};
   let cmtMap={};
+  const autoMap={};
   function loadSession(dateStr){
     vr.forEach(r=>{
       attMap[r.id]=((TEACH_ATT[blk]||{})[dateStr]||{})[r.id]||null;
       cmtMap[r.id]=((TEACH_ATT_CMT[blk]||{})[dateStr]||{})[r.id]||"";
+      // No mark saved yet and on a rotation flagged outside for attendance: starts as O.
+      autoMap[r.id]=attMap[r.id]?null:attAutoOut(r.id,teachAY(),dateStr);
+      if(autoMap[r.id])attMap[r.id]="O";
     });
   }
+  const autoNote=r=>autoMap[r.id]&&attMap[r.id]==="O"?"On "+autoMap[r.id]+": set to O automatically":"";
   loadSession(selSession);
   function findSessionId(dateStr){const s=sessions.find(x=>x.session_date===dateStr);return s?s.id:null;}
   async function saveAtt(){
@@ -8691,12 +8696,15 @@ function renderTeachEntryForm(blk,sessions){
         ["P","L","A","E","O"].forEach(s=>{const btn=row.querySelector(".att-btn-"+s);if(btn)btn.className="att-btn att-btn-"+s+(attMap[r.id]===s?" sel-"+s:"");});
         const cinput=row.querySelector(".att-cmt-input");
         if(cinput)cinput.value=cmtMap[r.id]||"";
+        const an=row.querySelector(".att-auto-note");
+        if(an)an.textContent=autoNote(r);
       }
     });
   };
   wrap.appendChild(el("div",{cls:"lbl"},"Select Session"));
   wrap.appendChild(sessSelector);
   wrap.appendChild(el("div",{cls:"lbl",st:{marginBottom:"8px"}},"Mark Attendance (P=Present  L=Late  A=Absent  E=Excused  O=Off)"));
+  if(ROT_ATT_OUT.size)wrap.appendChild(el("div",{cls:"sh",st:{marginBottom:"10px",maxWidth:"70ch"}},"Residents on "+[...ROT_ATT_OUT].join(", ")+" start as O (outside rotation). Change the mark for anyone who did attend."));
   const rowsEl=el("div",null);
   vr.forEach(r=>{
     const cmtInput=el("input",{cls:"att-cmt-input",type:"text",placeholder:"Comment (optional)",value:cmtMap[r.id]||"",st:{flex:"1",fontSize:".78rem",padding:"3px 8px",borderRadius:"6px",border:"1px solid #ede5d8",background:"#faf6f1",minWidth:"0"}});
@@ -8709,11 +8717,14 @@ function renderTeachEntryForm(blk,sessions){
           btn.onclick=()=>{
             attMap[r.id]=attMap[r.id]===s?null:s;
             ["P","L","A","E","O"].forEach(ss=>{const b=row.querySelector(".att-btn-"+ss);if(b)b.className="att-btn att-btn-"+ss+(attMap[r.id]===ss?" sel-"+ss:"");});
+            const an=row.querySelector(".att-auto-note");
+            if(an)an.textContent=autoNote(r);
           };
           return btn;
         })
       ),
-      cmtInput
+      cmtInput,
+      el("div",{cls:"att-auto-note",st:{flexBasis:"100%",fontSize:".74rem",color:"#5C5345",paddingLeft:"158px"}},autoNote(r))
     );
     rowsEl.appendChild(row);
   });
@@ -16909,10 +16920,10 @@ function ctlListsView(){
           el("input",{type:"checkbox",...(ROT_OWN_ONCALL.has(r.name)?{checked:""}:{}),"aria-label":"Own on-call",st:{width:"auto",margin:"0"},
             onChange:e=>ctlListSave("rotation_catalogue","name",r.name,{own_oncall:!!e.target.checked},e.target.checked?r.name+" now carries its own on-call: residents on it leave the pool.":r.name+" no longer carries its own on-call.")}),
           "Own on-call"),
-        ROT_AWAY.includes(r.name)?null:el("label",{title:"Residents on this rotation start as O (outside rotation) when morning meeting attendance is taken, and are read as outside rotation where they have no mark",
+        ROT_AWAY.includes(r.name)?null:el("label",{title:"Residents on this rotation start as O (outside rotation) when morning meeting or Academic Day attendance is taken, and are read as outside rotation where they have no mark",
             st:{display:"flex",alignItems:"center",gap:"6px",fontSize:".8rem",fontWeight:"500",margin:"0 0 8px",cursor:"pointer"}},
           el("input",{type:"checkbox",...(ROT_ATT_OUT.has(r.name)?{checked:""}:{}),"aria-label":"Outside for attendance",st:{width:"auto",margin:"0"},
-            onChange:e=>ctlListSave("rotation_catalogue","name",r.name,{att_outside:!!e.target.checked},e.target.checked?"Residents on "+r.name+" now start as outside rotation for morning meeting attendance.":"Residents on "+r.name+" are no longer set to outside rotation automatically.")}),
+            onChange:e=>ctlListSave("rotation_catalogue","name",r.name,{att_outside:!!e.target.checked},e.target.checked?"Residents on "+r.name+" now start as outside rotation for attendance.":"Residents on "+r.name+" are no longer set to outside rotation automatically.")}),
           "Outside for attendance"),
         el("div",{st:{display:"flex",gap:"10px"}},
           numIn("Junior wks",r.junior_weeks||0,v=>ctlListSave("rotation_catalogue","name",r.name,{junior_weeks:v},"Saved.")),
