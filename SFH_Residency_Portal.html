@@ -6472,8 +6472,11 @@ function renderModGrid(){
 // ─── ROTA MODULE ─────────────────────────────────────────────────────────────
 function renderRota(){
   const u=STATE.user;
-  const tabs=["block","timeline","table"];
-  const tabLabels={"block":"Block View","timeline":"Resident Timeline","table":"Full Table"};
+  // Staff who may plan the rota get the builder here too, always on the live year. Next year
+  // is laid out from AY Plan.
+  const tabs=["block","timeline","table"].concat(canBuildRota()?["builder"]:[]);
+  const tabLabels={"block":"Block View","timeline":"Resident Timeline","table":"Full Table","builder":"Master Rota Builder"};
+  const onBuilder=STATE.rotaTab==="builder"&&canBuildRota();
   // For residents: 3-tab view — Distribution, My Rota, Full Table
   const isResident=u.role==="resident";
   // Offered only once a block of next year has been published; until then there is nothing
@@ -6498,19 +6501,20 @@ function renderRota(){
       renderResidentOwnRota(u.rid)
     );
   }
-  return el("div",{cls:"content"},
+  return el("div",{cls:"content",st:onBuilder?{maxWidth:"none"}:{}},
     el("div",{st:{display:"flex",alignItems:"flex-start",justifyContent:"space-between",gap:"16px",marginBottom:"28px"}},
       el("div",null,
         el("div",{st:{fontSize:".68rem",fontWeight:"700",letterSpacing:".1em",textTransform:"uppercase",color:"#c96a4a",marginBottom:"8px"}},"Rotation Schedule"),
         el("h1",{st:{fontFamily:"'Playfair Display',serif",fontSize:"2rem",fontWeight:"400",color:"#1F1A12",marginBottom:"4px"}},"Rota Schedule"),
-        el("div",{st:{fontSize:".82rem",color:"rgba(31,26,18,.45)"}},ayLabel(rotaAY()))
+        el("div",{st:{fontSize:".82rem",color:"rgba(31,26,18,.45)"}},ayLabel(onBuilder?CURRENT_ACADEMIC_YEAR:rotaAY()))
       )
     ),
-    yearBar,
+    onBuilder?null:yearBar,
     el("div",{st:{display:"flex",borderBottom:"1px solid rgba(31,26,18,.1)",marginBottom:"24px"}},
       ...tabs.map(t=>{const active=STATE.rotaTab===t;return el("div",{st:{padding:"10px 20px",fontSize:".84rem",fontWeight:active?"600":"500",color:active?"#c96a4a":"rgba(31,26,18,.45)",cursor:"pointer",borderBottom:"2px solid "+(active?"#c96a4a":"transparent"),marginBottom:"-1px",transition:"all .15s"},onClick:()=>set({rotaTab:t})},tabLabels[t]);})),
     STATE.rotaTab==="block"?renderRotaBlock():
     STATE.rotaTab==="timeline"?renderRotaTimeline():
+    onBuilder?renderRotaBuilder():
     renderRotaTable()
   );
 }
@@ -15295,6 +15299,12 @@ async function rbSaveCell(){
 function renderRotaBuilder(){
   const u=STATE.user;if(!u)return null;
   if(!canBuildRota())return el("div",{st:{padding:"40px 0",color:"rgba(31,26,18,.45)"}},"You do not have access to the rota builder.");
+  // Opened from Rota Schedule the builder is pinned to the live year; from AY Plan it keeps
+  // its own year switch.
+  if(STATE.mod==="rota"){
+    if(PLAN_AY!==CURRENT_ACADEMIC_YEAR&&CURRENT_ACADEMIC_YEAR>=PLAN_FIRST_AY){PLAN_AY=CURRENT_ACADEMIC_YEAR;ROTA_PLAN={};PLAN_STATUS={};PLAN_LIVE={};PLAN_STATE="idle";STATE.rbCell=null;STATE.rbBlock=null;STATE.rbPrefill=false;}
+    PLAN_AY_PICKED=true;
+  }
   if(PLAN_STATE==="idle")loadRotaPlan();
   // Cap progress is measured against the resident's whole training record, not just
   // this year, so the full history has to be on hand before the flags mean anything.
@@ -15331,14 +15341,14 @@ function renderRotaBuilder(){
   blocks.forEach(b=>{counts[planBlockState(b)]++;});
 
   const wrap=el("div",null);
-  wrap.appendChild(el("span",{st:{fontSize:".78rem",color:"#c96a4a",fontWeight:"600",cursor:"pointer",marginBottom:"14px",display:"inline-block"},
+  if(STATE.mod!=="rota")wrap.appendChild(el("span",{st:{fontSize:".78rem",color:"#c96a4a",fontWeight:"600",cursor:"pointer",marginBottom:"14px",display:"inline-block"},
     onClick:()=>set({ayCard:undefined,rbCell:null,rbBlock:null,rbRot:undefined})},"← Back to Academic Year Plan"));
   // Only once there are two years to choose between. Until the first planned year opens there
   // is nothing behind it to switch to, and a toggle would only offer an empty grid.
-  if(planYears().length>1)wrap.appendChild(renderAYBar(PLAN_AY,planSetYear,
+  if(STATE.mod!=="rota"&&planYears().length>1)wrap.appendChild(renderAYBar(PLAN_AY,planSetYear,
     "You are laying out "+ayLabel(CURRENT_ACADEMIC_YEAR+1)+". Nothing here reaches residents until you publish a block."));
   wrap.appendChild(el("div",{cls:"rb-hero"},
-    el("div",{cls:"rb-lbl",st:{color:"rgba(254,251,243,.6)"}},"AY Plan "+ayLabel(PLAN_AY)+" · Master Rota Builder"),
+    el("div",{cls:"rb-lbl",st:{color:"rgba(254,251,243,.6)"}},(STATE.mod==="rota"?"Rota Schedule ":"AY Plan ")+ayLabel(PLAN_AY)+" · Master Rota Builder"),
     el("h1",{st:{fontFamily:"'Playfair Display',serif",fontSize:"2.1rem",fontWeight:"400",lineHeight:"1.1",color:"#FEFBF3",margin:"2px 0 4px"}},"Master Rota"),
     el("div",{st:{fontSize:".82rem",color:"rgba(254,251,243,.72)"}},
       blocks.length+" blocks · "+fmtBlockRange(1,PLAN_AY)+" – "+fmtBlockRange(blocks.length,PLAN_AY,true)+" · "+roster.length+" residents")
