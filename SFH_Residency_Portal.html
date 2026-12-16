@@ -777,6 +777,16 @@ th.ov-th{text-align:center;}
 .rb-cnt .mat,.rb-cnt .elec{font-style:normal;font-size:.56rem;font-weight:700;vertical-align:super;margin-left:2px;}
 .rb-cnt .mat{color:#701a75;}
 .rb-cnt .elec{color:#166534;}
+/* Phone: nothing in the grid under 11px. Kept below the rules it overrides; the block dates carry an inline size, hence !important. */
+@media(max-width:600px){
+  .rb-grid tr:not(.rb-cline) th div{font-size:.69rem!important;}
+  .rb-grid tr.rb-cline th.rb-res{font-size:.69rem;}
+  .rb-grid td.rb-res .lv{font-size:.69rem;}
+  .rb-seg span{font-size:.72rem;}
+  .rb-wk{font-size:.69rem;}
+  .rb-seg .rb-wk{display:block;}
+  .rb-cnt .mat,.rb-cnt .elec{font-size:.69rem;}
+}
 .rb-grid tr.rb-cline.rot th{background:#ece4f7;}
 /* ─── Builder: by-rotation view ─── */
 .rb-vt{display:inline-flex;border:1px solid rgba(31,26,18,.12);border-radius:9999px;padding:3px;background:rgba(31,26,18,.02);}
