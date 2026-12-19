@@ -573,6 +573,14 @@ th.ov-th{text-align:center;}
 .bc-dup-why{font-size:.74rem;color:#5C5345;}
 .bc-dup-note{max-width:760px;margin:0 0 14px;padding:12px 16px;border-radius:10px;background:rgba(201,106,74,.10);font-size:.87rem;line-height:1.5;color:#1F1A12;}
 .bc-dup-note strong{color:#9d4a2a;}
+.bc-gone-chip{display:inline-block;padding:2px 9px;border-radius:999px;font-size:.72rem;font-weight:700;background:rgba(31,26,18,.09);color:#3a3225;white-space:nowrap;}
+.bc-gone td{color:#6E6455;}
+.bc-gone td:nth-child(3),.bc-gone td:nth-child(4),.bc-gone td:nth-child(5),.bc-gone .bc-who,.bc-item.bc-gone .bc-name,.bc-item.bc-gone .bc-picks,.bc-item.bc-gone .bc-at{text-decoration:line-through;color:#6E6455;}
+.bc-act{text-align:right;white-space:nowrap;width:1%;}
+.bc-rm{font-family:inherit;font-size:.74rem;font-weight:600;padding:4px 12px;border-radius:7px;border:1px solid rgba(157,74,42,.4);background:transparent;color:#9d4a2a;cursor:pointer;}
+.bc-rm:hover{background:rgba(201,106,74,.1);}
+.bc-rm.back{border-color:rgba(31,26,18,.22);color:#1F1A12;}
+.bc-rm.back:hover{background:rgba(31,26,18,.05);}
 @media (max-width:600px){
   .bc-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;}
   .bc-tile{padding:10px 10px!important;min-width:0!important;}
@@ -3752,7 +3760,7 @@ function brSeesBallots(){return !!(STATE.user&&STATE.user.role==="pd");}
 function brTallyFromRows(rows,p){
   const t={ay:p.ay,q:p.q,total:0,senior:{},junior:{}};
   (rows||[]).forEach(v=>{
-    if(v.academic_year!==p.ay||v.quarter!==p.q)return;
+    if(v.academic_year!==p.ay||v.quarter!==p.q||v.removed_at)return;
     t.total++;
     if(v.voted_senior_id!=null)t.senior[v.voted_senior_id]=(t.senior[v.voted_senior_id]||0)+1;
     if(v.voted_junior_id!=null)t.junior[v.voted_junior_id]=(t.junior[v.voted_junior_id]||0)+1;
@@ -3952,6 +3960,17 @@ async function loadBestResident(){
   brSync();
   render();
   brIssueDueAwards();
+}
+// The PD takes a vote out of the count, or puts it back. Nothing is deleted: the row is marked
+// (br_set_vote_removed, PD only, refused once the winners are locked).
+async function brSetVoteRemoved(r,removed,p){
+  if(!window.confirm(removed
+    ?"Remove the vote of "+r.name+"?\n\nIt will no longer be counted. It stays in this list, and you can restore it until the winners are locked."
+    :"Restore the vote of "+r.name+"? It will be counted again."))return;
+  const{error}=await sb.rpc("br_set_vote_removed",{kind:r.kind,ref:r.ref,ay:p.ay,q:p.q,removed:removed});
+  if(error){showToast("Could not "+(removed?"remove":"restore")+" the vote: "+error.message);return;}
+  showToast(removed?"Vote removed. It is no longer counted.":"Vote restored.","success");
+  await loadBestResident();
 }
 async function brCastVote(seniorId,juniorId){
   if(!brVotingIsOpen()){showToast("Voting is currently closed","warning");return;}
@@ -17731,8 +17750,10 @@ function renderBestResident(){
         note:!p||p.role==="resident"?"":p.role==="consultant"?"Voted in the portal":roleOf(p)+(g==="resident"?"":" · voted in the portal"),
         // The consultants-list name is used only where it agrees with the account's own name:
         // some accounts are linked to a list entry that carries another person's name.
+        kind:"portal",ref:v.profile_id,removed:v.removed_at||null,
         pk:g==="consultant"&&p?[nameKey(p.display_name),nameKey((CONSULTANTS.find(c=>c.id==p.consultant_id)||{}).name)].filter((k,i,a)=>i===0||alike(k,a[0])):null,sid:v.voted_senior_id,jid:v.voted_junior_id,senior:pick(v.voted_senior_id),junior:pick(v.voted_junior_id),at:v.created_at};
     }).concat(ds.external.filter(v=>v.academic_year===sp.ay&&v.quarter===sp.q).map(v=>({
+      kind:"form",ref:v.id,removed:v.removed_at||null,
       group:v.source,name:v.voter_name,note:"",fk:v.source==="consultant"?nameKey(v.voter_name):"",sid:v.voted_senior_id,jid:v.voted_junior_id,senior:pick(v.voted_senior_id),junior:pick(v.voted_junior_id),at:v.submitted_at
     }))).sort((a,b)=>(ORDER[a.group]-ORDER[b.group])||a.name.localeCompare(b.name));
     // Possible double votes: a portal vote from a consultant or leadership account and a vote from
@@ -17741,8 +17762,8 @@ function renderBestResident(){
     // every word of the shorter name is in the longer ("Dr. Fahmi" / "Fahmi Aldhahri"). That may be
     // two different people, so nothing is refused and both votes count until the PD decides.
     const dups=[];
-    rows.forEach(a=>{if(!a.pk)return;rows.forEach(b=>{
-      if(!b.fk||!a.pk.some(k=>alike(k,b.fk)))return;
+    rows.forEach(a=>{if(!a.pk||a.removed)return;rows.forEach(b=>{
+      if(!b.fk||b.removed||!a.pk.some(k=>alike(k,b.fk)))return;
       a.dup="The consultants' form has a vote from \u201C"+b.name+"\u201D";
       b.dup=a.name+" also voted in the portal";
       dups.push([a,b]);});});
@@ -17751,13 +17772,20 @@ function renderBestResident(){
       el("strong",null,dups.length+" possible double vote"+(dups.length===1?"":"s")+". "),
       dups.map(d=>d[0].name+" voted in the portal, and the consultants' form has a vote from \u201C"+d[1].name+"\u201D.").join(" ")
         +" Both votes are counted. If it is the same person, one should be removed before you lock the winners."):null;
-    const n=g=>rows.filter(r=>r.group===g).length;
+    // Remove / Restore: the PD, on the quarter being voted on, until its winners are locked. A
+    // removed vote stays in the list, struck out and uncounted; nothing is deleted
+    // (br_remove_vote.sql), so a form vote cannot come back on a resend and a mistake can be undone.
+    const canRemove=live&&!(BEST_STATUS&&BEST_STATUS.announced);
+    const counted=rows.filter(r=>!r.removed),gone=rows.length-counted.length;
+    const removedMark=r=>r.removed?el("div",{cls:"bc-dup"},el("span",{cls:"bc-gone-chip"},"Removed"),el("span",{cls:"bc-dup-why"},"Not counted · "+brWhen(r.removed))):null;
+    const rmBtn=r=>el("button",{cls:"bc-rm"+(r.removed?" back":""),onClick:()=>brSetVoteRemoved(r,!r.removed,sp)},r.removed?"Restore":"Remove");
+    const n=g=>counted.filter(r=>r.group===g).length;
     const tile=g=>el("div",{cls:"bc-tile",st:{padding:"12px 18px",borderRadius:"10px",background:G[g].bg,minWidth:"112px"}},
       el("div",{st:{fontFamily:"'Playfair Display',serif",fontSize:"1.6rem",fontWeight:"700",color:G[g].fg,lineHeight:"1"}},String(n(g))),
       el("div",{st:{fontSize:".72rem",fontWeight:"700",letterSpacing:".06em",textTransform:"uppercase",color:G[g].fg,marginTop:"5px"}},G[g].t+(n(g)===1?"":"s")));
     const head=el("div",{st:{marginBottom:"18px",maxWidth:"640px"}},
       el("div",{st:{fontFamily:"'Playfair Display',serif",fontSize:"1.05rem",fontWeight:"700",color:"#1F1A12",marginBottom:"4px"}},
-        (ds.state==="loading"?"Loading":rows.length+" vote"+(rows.length===1?"":"s")+" cast")+" — "+quarterLabel(sp.q)+", AY "+sp.ay+"–"+String(sp.ay+1).slice(2)),
+        (ds.state==="loading"?"Loading":counted.length+" vote"+(counted.length===1?"":"s")+" cast"+(gone?" · "+gone+" removed":""))+" — "+quarterLabel(sp.q)+", AY "+sp.ay+"–"+String(sp.ay+1).slice(2)),
       el("div",{st:{fontSize:".87rem",color:"#5C5345",lineHeight:"1.5"}},
         "Only you can open this page. Residents, consultants, the deputy and the observers cannot, and the database refuses them the same information. Each vote is counted under the group of the person who cast it. Nurse votes, and consultant votes sent through the form, appear under the name typed there."));
     const strip=el("div",{cls:"bc-tiles",st:{marginBottom:"20px"}},tile("resident"),tile("consultant"),tile("nurse"));
@@ -17767,7 +17795,7 @@ function renderBestResident(){
     // How each resident's votes add up, by the group that cast them.
     const sums=kind=>{
       const by={};
-      rows.forEach(r=>{const id=kind==="senior"?r.sid:r.jid;if(id==null)return;
+      counted.forEach(r=>{const id=kind==="senior"?r.sid:r.jid;if(id==null)return;
         const o=by[id]||(by[id]={id:id,resident:0,consultant:0,nurse:0,total:0});o[r.group]++;o.total++;});
       const list=Object.values(by).sort((a,b)=>b.total-a.total||b.resident-a.resident);
       if(!list.length)return el("div",{st:{fontSize:".84rem",color:"#5C5345",padding:"6px 0 12px"}},"No "+kind+" votes.");
@@ -17802,22 +17830,25 @@ function renderBestResident(){
       dupNote,
       el("div",{cls:"tbl-wrap bc-table"},
         el("table",null,
-          el("thead",null,el("tr",null,th("Voter"),th("Group"),th("Best Senior"),th("Best Junior"),th("Voted on"))),
-          el("tbody",null,...rows.map(r=>el("tr",null,
-            el("td",null,el("div",{st:{fontWeight:"600"}},r.name),r.note?el("div",{st:{fontSize:".74rem",color:"#5C5345"}},r.note):null,dupMark(r)),
+          el("thead",null,el("tr",null,th("Voter"),th("Group"),th("Best Senior"),th("Best Junior"),th("Voted on"),canRemove?th(""):null)),
+          el("tbody",null,...rows.map(r=>el("tr",{cls:r.removed?"bc-gone":""},
+            el("td",null,el("div",{cls:"bc-who",st:{fontWeight:"600"}},r.name),r.note?el("div",{st:{fontSize:".74rem",color:"#5C5345"}},r.note):null,dupMark(r),removedMark(r)),
             el("td",null,badge(r.group)),
             el("td",null,r.senior),
             el("td",null,r.junior),
-            el("td",{st:{whiteSpace:"nowrap"}},r.at?brWhen(r.at):"")))))),
+            el("td",{st:{whiteSpace:"nowrap"}},r.at?brWhen(r.at):""),
+            canRemove?el("td",{cls:"bc-act"},rmBtn(r)):null))))),
       // On a phone the table is wider than the screen and scrolls sideways unseen, so each vote
       // becomes a short two-line entry instead. The table stays for wider screens.
-      el("div",{cls:"bc-list"},...rows.map(r=>el("div",{cls:"bc-item"},
+      el("div",{cls:"bc-list"},...rows.map(r=>el("div",{cls:"bc-item"+(r.removed?" bc-gone":"")},
         el("div",{cls:"bc-top"},el("span",{cls:"bc-name"},r.name),badge(r.group)),
         r.note?el("div",{cls:"bc-note"},r.note):null,
         dupMark(r),
+        removedMark(r),
         el("div",{cls:"bc-picks"},el("span",{cls:"bc-k"},"Senior"),r.senior),
         el("div",{cls:"bc-picks"},el("span",{cls:"bc-k"},"Junior"),r.junior),
-        el("div",{cls:"bc-at"},r.at?brWhen(r.at):"")))),
+        el("div",{cls:"bc-at"},r.at?brWhen(r.at):""),
+        canRemove?el("div",{st:{marginTop:"8px"}},rmBtn(r)):null))),
       comments);
   }
 

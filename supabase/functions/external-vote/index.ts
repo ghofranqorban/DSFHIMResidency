@@ -173,6 +173,7 @@ Deno.serve(async (req: Request) => {
         .select("profile_id")
         .eq("academic_year", period.academic_year)
         .eq("quarter", period.quarter)
+        .is("removed_at", null)           // a portal vote the PD removed does not count as a vote
         .in("profile_id", mine.map((a) => a.id));
       if (vErr) return json({ error: "Could not check for an earlier portal vote" }, 500);
       if (cast && cast.length) {
@@ -181,6 +182,16 @@ Deno.serve(async (req: Request) => {
       }
     }
   }
+
+  // A vote the PD removed stays removed (br_remove_vote.sql): sending the row again, by syncAll()
+  // or by the person resubmitting the form, must not bring it back. Only the PD's Restore does.
+  const { data: prior, error: priorErr } = await sb
+    .from("best_resident_external_votes")
+    .select("removed_at")
+    .match({ source, voter_key: voterKey, academic_year: period.academic_year, quarter: period.quarter })
+    .maybeSingle();
+  if (priorErr) return json({ error: "Could not check the earlier vote" }, 500);
+  if (prior?.removed_at) return json({ error: "A vote under this name was removed by the Program Director" }, 409);
 
   const at = body.submittedAt ? new Date(String(body.submittedAt)) : new Date();
   const { error: upErr } = await sb.from("best_resident_external_votes").upsert({
