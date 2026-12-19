@@ -17510,15 +17510,25 @@ function renderBestResident(){
           el("div",{st:{display:"flex",gap:"8px",flexWrap:"wrap",marginBottom:"12px"}},
             el("div",{cls:"sh",st:{fontWeight:"700",fontSize:".85rem"}},"Total votes cast: "+totalV),
             cd?el("span",{cls:"pill",st:{background:"#f5c518",color:"#3d2b1f"}},cd):null),
+          // Both dates can be moved while voting is open. The closing time used to be fixed at
+          // the moment voting was opened; an empty one means "open until closed by hand".
           el("div",{st:{display:"flex",gap:"12px",alignItems:"flex-end",flexWrap:"wrap",marginBottom:"14px"}},
+            field("Voting closes","brDeadlineInput",brLocalInput(st&&st.voting_deadline)),
             field("Winners announced on","brAnnounceInput",brLocalInput(st&&st.announced_at)),
             el("button",{cls:"sbtn ghost",async onClick(){
-              if(!annVal()){showToast("Enter the announcement date first.","warning");return;}
-              if(await brSaveAnnounceAt(annVal())){STATE.brAnnounceInput=null;showToast("Announcement date saved. The home page now counts down to it.","success");}
-            }},"Save date")),
+              const dl=STATE.brDeadlineInput!=null?STATE.brDeadlineInput:brLocalInput(st&&st.voting_deadline),at=annVal();
+              if(!at){showToast("Enter the announcement date first.","warning");return;}
+              if(dl&&new Date(dl)>=new Date(at)){showToast("Voting has to close before the winners are announced.","warning");return;}
+              const save=async()=>{
+                if(await brSaveRow({voting_deadline:brIso(dl),announced_at:brIso(at)},"Could not save the dates")){
+                  STATE.brDeadlineInput=null;STATE.brAnnounceInput=null;
+                  showToast(dl?"Dates saved. Voting closes "+brWhen(brIso(dl))+".":"Dates saved. Voting stays open until you close it.","success");}};
+              if(dl&&new Date(dl)<=brNow())showConfirm("That closing time has already passed, so voting would close immediately. Continue?",save,"Close now","warn");
+              else await save();
+            }},"Save dates")),
           el("button",{cls:"sbtn ghost",onClick(){showConfirm("Close voting now? Votes will be locked and no further votes can be submitted.",async()=>{await brCloseVoting();},"Close Voting","warn");}},"Close Voting"),
           noteField(true),
-          note("When voting has closed you lock the winners. They stay hidden until the announcement time."));
+          note("Voting closes by itself at the time above; leave it empty to keep voting open until you close it. When voting has closed you lock the winners. They stay hidden until the announcement time."));
       }else if(closed){
         pdControls=el("div",yellow,
           el("div",{cls:"card-title",st:{color:"#B8860B"}},"Voting has closed — lock the winners"),
