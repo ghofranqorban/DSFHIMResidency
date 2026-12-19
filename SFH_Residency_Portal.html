@@ -17729,7 +17729,9 @@ function renderBestResident(){
       const g=portalGroup(p);
       return{group:g,name:dname(p?(p.display_name||p.username||"Unknown account"):"Unknown account"),
         note:!p||p.role==="resident"?"":p.role==="consultant"?"Voted in the portal":roleOf(p)+(g==="resident"?"":" · voted in the portal"),
-        pk:g==="consultant"&&p?[nameKey(p.display_name),nameKey((CONSULTANTS.find(c=>c.id==p.consultant_id)||{}).name)]:null,sid:v.voted_senior_id,jid:v.voted_junior_id,senior:pick(v.voted_senior_id),junior:pick(v.voted_junior_id),at:v.created_at};
+        // The consultants-list name is used only where it agrees with the account's own name:
+        // some accounts are linked to a list entry that carries another person's name.
+        pk:g==="consultant"&&p?[nameKey(p.display_name),nameKey((CONSULTANTS.find(c=>c.id==p.consultant_id)||{}).name)].filter((k,i,a)=>i===0||alike(k,a[0])):null,sid:v.voted_senior_id,jid:v.voted_junior_id,senior:pick(v.voted_senior_id),junior:pick(v.voted_junior_id),at:v.created_at};
     }).concat(ds.external.filter(v=>v.academic_year===sp.ay&&v.quarter===sp.q).map(v=>({
       group:v.source,name:v.voter_name,note:"",fk:v.source==="consultant"?nameKey(v.voter_name):"",sid:v.voted_senior_id,jid:v.voted_junior_id,senior:pick(v.voted_senior_id),junior:pick(v.voted_junior_id),at:v.submitted_at
     }))).sort((a,b)=>(ORDER[a.group]-ORDER[b.group])||a.name.localeCompare(b.name));

@@ -64,9 +64,14 @@ begin
      and br_name_key(e.voter_name) in (
            select br_name_key(p.display_name) from profiles p where p.id = new.profile_id
            union all
+           -- The consultants-list name counts only where it agrees with the account's own name
+           -- (every word of the shorter is in the longer). Some accounts are linked to a list
+           -- entry carrying another person's name; that name must not block this account.
            select br_name_key(c.name)
              from profiles p join consultants c on c.id = p.consultant_id
-            where p.id = new.profile_id)
+            where p.id = new.profile_id
+              and (string_to_array(br_name_key(c.name), ' ') @> string_to_array(br_name_key(p.display_name), ' ')
+                or string_to_array(br_name_key(p.display_name), ' ') @> string_to_array(br_name_key(c.name), ' ')))
    limit 1;
 
   if hit is not null then
@@ -87,7 +92,14 @@ select p.role,
        p.display_name,
        c.name                      as consultants_list_name,
        br_name_key(p.display_name) as compared_as,
-       nullif(br_name_key(c.name), br_name_key(p.display_name)) as also_compared_as
+       case when br_name_key(c.name) is distinct from br_name_key(p.display_name)
+             and (string_to_array(br_name_key(c.name), ' ') @> string_to_array(br_name_key(p.display_name), ' ')
+               or string_to_array(br_name_key(p.display_name), ' ') @> string_to_array(br_name_key(c.name), ' '))
+            then br_name_key(c.name) end as also_compared_as,
+       case when c.name is not null
+             and not (string_to_array(br_name_key(c.name), ' ') @> string_to_array(br_name_key(p.display_name), ' ')
+                   or string_to_array(br_name_key(p.display_name), ' ') @> string_to_array(br_name_key(c.name), ' '))
+            then 'list name is a different person: ignored' end as note
   from public.profiles p
   left join public.consultants c on c.id = p.consultant_id
  where p.role in ('consultant', 'pd', 'deputy_pd', 'dio', 'ceo')

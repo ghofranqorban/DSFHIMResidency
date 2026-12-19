@@ -77,6 +77,14 @@ function norm(s: unknown) {
   return ALIASES[k] ?? k;
 }
 
+// Two names that can be the same person: every word of the shorter one is in the longer one.
+function alike(a: string, b: string) {
+  if (!a || !b) return false;
+  const x = a.split(" "), y = b.split(" ");
+  const [sh, lg] = x.length <= y.length ? [x, y] : [y, x];
+  return sh.every((w) => lg.includes(w));
+}
+
 // Accounts whose portal vote counts with the consultants (the Votes cast tab and
 // best_resident_tally() use the same list).
 const CONSULTANT_ROLES = ["consultant", "pd", "deputy_pd", "dio", "ceo"];
@@ -151,9 +159,14 @@ Deno.serve(async (req: Request) => {
     ]);
     if (aErr || cErr) return json({ error: "Could not check for an earlier portal vote" }, 500);
     const listName = new Map((cons ?? []).map((c) => [String(c.id), c.name]));
-    const mine = (accts ?? []).filter((a) =>
-      key(a.display_name) === nk ||
-      (a.consultant_id != null && key(listName.get(String(a.consultant_id))) === nk));
+    // The consultants-list name is used only where it agrees with the account's own name. Some
+    // accounts are linked to a list entry that carries another person's name ("Dr. Al-Ansari" ->
+    // "Dr. ammar aldabbagh"); matching on that would refuse the wrong person's vote.
+    const mine = (accts ?? []).filter((a) => {
+      const dk = key(a.display_name);
+      const lk = a.consultant_id != null ? key(listName.get(String(a.consultant_id))) : "";
+      return dk === nk || (lk === nk && alike(dk, lk));
+    });
     if (mine.length) {
       const { data: cast, error: vErr } = await sb
         .from("best_resident_votes")
