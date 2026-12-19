@@ -5615,7 +5615,8 @@ function brVoteCountFor(resId,role){
   const t=brTally();
   return t?Number((role==="senior"?t.senior:t.junior)[resId])||0:0;
 }
-// Where the votes came from: portal accounts (key "resident"), the consultants' form, the nurses' form.
+// Where the votes came from. A portal account counts under its own role: consultants and the
+// programme leadership with the consultants' form, everyone else as "resident". Then the nurses' form.
 const BR_GROUPS=[["resident","resident","residents"],["consultant","consultant","consultants"],["nurse","nurse","nurses"]];
 function brGroupText(by){
   if(!by)return"";
@@ -17632,6 +17633,10 @@ function renderBestResident(){
       consultant:{t:"Consultant",bg:"rgba(38,82,58,.12)",fg:"#26523A"},
       nurse:{t:"Nurse",bg:"rgba(122,90,16,.13)",fg:"#6b4d0e"}};
     const ORDER={resident:0,consultant:1,nurse:2};
+    // A vote cast inside the portal belongs to the group of the account that cast it: a
+    // consultant's vote is a consultant vote, and so is one from the programme leadership.
+    // best_resident_tally() in the database applies the same rule to the public split.
+    const portalGroup=p=>{const r=p&&p.role;return r==="consultant"||isPdRole(r)?"consultant":"resident";};
     const cur={ay:ay,q:q};
     const periods=BEST_ROWS.map(r=>({ay:r.academic_year,q:r.quarter}))
       .filter(p=>p.ay<cur.ay||(p.ay===cur.ay&&p.q<=cur.q));
@@ -17654,8 +17659,9 @@ function renderBestResident(){
     const roleOf=p=>p?({pd:"Program Director",deputy_pd:"Deputy PD",consultant:"Consultant",resident:"Resident",chief:"Chief Resident",dio:"DIO",ceo:"CEO"})[p.role]||p.role:"";
     const rows=ds.votes.filter(v=>v.academic_year===sp.ay&&v.quarter===sp.q).map(v=>{
       const p=PROFILE_BY_ID[v.profile_id]||null;
-      return{group:"resident",name:dname(p?(p.display_name||p.username||"Unknown account"):"Unknown account"),
-        note:p&&p.role!=="resident"?roleOf(p):"",sid:v.voted_senior_id,jid:v.voted_junior_id,senior:pick(v.voted_senior_id),junior:pick(v.voted_junior_id),at:v.created_at};
+      const g=portalGroup(p);
+      return{group:g,name:dname(p?(p.display_name||p.username||"Unknown account"):"Unknown account"),
+        note:!p||p.role==="resident"?"":p.role==="consultant"?"Voted in the portal":roleOf(p)+(g==="resident"?"":" · voted in the portal"),sid:v.voted_senior_id,jid:v.voted_junior_id,senior:pick(v.voted_senior_id),junior:pick(v.voted_junior_id),at:v.created_at};
     }).concat(ds.external.filter(v=>v.academic_year===sp.ay&&v.quarter===sp.q).map(v=>({
       group:v.source,name:v.voter_name,note:"",sid:v.voted_senior_id,jid:v.voted_junior_id,senior:pick(v.voted_senior_id),junior:pick(v.voted_junior_id),at:v.submitted_at
     }))).sort((a,b)=>(ORDER[a.group]-ORDER[b.group])||a.name.localeCompare(b.name));
@@ -17667,7 +17673,7 @@ function renderBestResident(){
       el("div",{st:{fontFamily:"'Playfair Display',serif",fontSize:"1.05rem",fontWeight:"700",color:"#1F1A12",marginBottom:"4px"}},
         (ds.state==="loading"?"Loading":rows.length+" vote"+(rows.length===1?"":"s")+" cast")+" — "+quarterLabel(sp.q)+", AY "+sp.ay+"–"+String(sp.ay+1).slice(2)),
       el("div",{st:{fontSize:".87rem",color:"#5C5345",lineHeight:"1.5"}},
-        "Only you can open this page. Residents, consultants, the deputy and the observers cannot, and the database refuses them the same information. Consultant and nurse votes and comments come in from their Google Forms, under the name they typed."));
+        "Only you can open this page. Residents, consultants, the deputy and the observers cannot, and the database refuses them the same information. Each vote is counted under the group of the person who cast it. Nurse votes, and consultant votes sent through the form, appear under the name typed there."));
     const strip=el("div",{cls:"bc-tiles",st:{marginBottom:"20px"}},tile("resident"),tile("consultant"),tile("nurse"));
     const sub=t=>el("div",{st:{fontFamily:"'Playfair Display',serif",fontSize:"1.05rem",fontWeight:"700",color:"#1F1A12",margin:"28px 0 10px"}},t);
     const th=(t,right)=>el("th",{st:right?{textAlign:"right"}:null},t);
