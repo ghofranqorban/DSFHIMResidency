@@ -831,6 +831,20 @@ th.ov-th{text-align:center;}
 .rb-ledger tr.away td,.rb-ledger tr.free td{background:#FAF6EC;}
 .rb-ledger tr.away td{border-top:2px solid rgba(31,26,18,.1);}
 .rb-ledger .rb-add{font-size:.66rem;padding:2px 8px;}
+/* Phone: the sheet is wider than the screen, so each service stacks (name and head count, seniors, juniors) and nothing is under 11px. Kept below the rules it overrides. */
+@media(max-width:600px){
+  .rb-ledger,.rb-ledger tbody,.rb-ledger tr,.rb-ledger td{display:block;width:auto;}
+  .rb-ledger thead{display:none;}
+  .rb-ledger tr{position:relative;border-bottom:1px solid rgba(31,26,18,.1);padding:8px 0;}
+  .rb-ledger td{border-bottom:none;padding:2px 0 2px 14px;white-space:normal;}
+  .rb-ledger td.rot{width:auto;padding:1px 96px 1px 10px;margin-bottom:3px;}
+  .rb-ledger td.sr{width:auto;border-right:none;white-space:normal;}
+  .rb-ledger td.hd{position:absolute;top:8px;right:6px;width:auto;padding:0;}
+  .rb-ledger tr.away,.rb-ledger tr.free{background:#FAF6EC;}
+  .rb-ledger tr.away{border-top:2px solid rgba(31,26,18,.1);}
+  .rb-ledger tr.away td{border-top:none;}
+  .rb-ledger td.rot small,.rb-ledger .rb-nm .lv,.rb-nm .rb-wk,.rb-ledger .rb-heads small,.rb-ledger .rb-add{font-size:.69rem;}
+}
 .rb-add{display:inline-flex;align-items:center;font-size:.7rem;font-weight:600;color:#9d4a2a;border:1px dashed rgba(201,106,74,.55);border-radius:7px;padding:3px 9px;cursor:pointer;margin:1px 0;line-height:1.3;background:transparent;transition:background .12s;}
 .rb-add:hover{background:rgba(201,106,74,.08);}
 .rb-add.open{border-style:solid;background:rgba(201,106,74,.1);}
