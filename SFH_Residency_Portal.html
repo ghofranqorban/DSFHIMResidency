@@ -568,6 +568,11 @@ th.ov-th{text-align:center;}
 }
 .bc-tiles{display:flex;gap:10px;flex-wrap:wrap;}
 .bc-list{display:none;}
+.bc-dup{margin-top:5px;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;}
+.bc-dup-chip{display:inline-block;padding:2px 9px;border-radius:999px;font-size:.72rem;font-weight:700;background:rgba(201,106,74,.16);color:#9d4a2a;white-space:nowrap;}
+.bc-dup-why{font-size:.74rem;color:#5C5345;}
+.bc-dup-note{max-width:760px;margin:0 0 14px;padding:12px 16px;border-radius:10px;background:rgba(201,106,74,.10);font-size:.87rem;line-height:1.5;color:#1F1A12;}
+.bc-dup-note strong{color:#9d4a2a;}
 @media (max-width:600px){
   .bc-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;}
   .bc-tile{padding:10px 10px!important;min-width:0!important;}
@@ -17633,6 +17638,9 @@ function renderBestResident(){
       consultant:{t:"Consultant",bg:"rgba(38,82,58,.12)",fg:"#26523A"},
       nurse:{t:"Nurse",bg:"rgba(122,90,16,.13)",fg:"#6b4d0e"}};
     const ORDER={resident:0,consultant:1,nurse:2};
+    // A name as it is compared: "Dr. Fahmi Al-Dhahri" -> "fahmi al dhahri". Same as external-vote.
+    const nameKey=s=>String(s||"").toLowerCase().replace(/\bdr\b\.?/g," ").replace(/[^\p{L}\p{N}]+/gu," ").trim();
+    const alike=(a,b)=>{if(!a||!b)return false;const x=a.split(" "),y=b.split(" "),sh=x.length<=y.length?x:y,lg=sh===x?y:x;return sh.every(w=>lg.indexOf(w)>=0);};
     // A vote cast inside the portal belongs to the group of the account that cast it: a
     // consultant's vote is a consultant vote, and so is one from the programme leadership.
     // best_resident_tally() in the database applies the same rule to the public split.
@@ -17661,10 +17669,27 @@ function renderBestResident(){
       const p=PROFILE_BY_ID[v.profile_id]||null;
       const g=portalGroup(p);
       return{group:g,name:dname(p?(p.display_name||p.username||"Unknown account"):"Unknown account"),
-        note:!p||p.role==="resident"?"":p.role==="consultant"?"Voted in the portal":roleOf(p)+(g==="resident"?"":" · voted in the portal"),sid:v.voted_senior_id,jid:v.voted_junior_id,senior:pick(v.voted_senior_id),junior:pick(v.voted_junior_id),at:v.created_at};
+        note:!p||p.role==="resident"?"":p.role==="consultant"?"Voted in the portal":roleOf(p)+(g==="resident"?"":" · voted in the portal"),
+        pk:g==="consultant"&&p?[nameKey(p.display_name),nameKey((CONSULTANTS.find(c=>c.id==p.consultant_id)||{}).name)]:null,sid:v.voted_senior_id,jid:v.voted_junior_id,senior:pick(v.voted_senior_id),junior:pick(v.voted_junior_id),at:v.created_at};
     }).concat(ds.external.filter(v=>v.academic_year===sp.ay&&v.quarter===sp.q).map(v=>({
-      group:v.source,name:v.voter_name,note:"",sid:v.voted_senior_id,jid:v.voted_junior_id,senior:pick(v.voted_senior_id),junior:pick(v.voted_junior_id),at:v.submitted_at
+      group:v.source,name:v.voter_name,note:"",fk:v.source==="consultant"?nameKey(v.voter_name):"",sid:v.voted_senior_id,jid:v.voted_junior_id,senior:pick(v.voted_senior_id),junior:pick(v.voted_junior_id),at:v.submitted_at
     }))).sort((a,b)=>(ORDER[a.group]-ORDER[b.group])||a.name.localeCompare(b.name));
+    // Possible double votes: a portal vote from a consultant or leadership account and a vote from
+    // the consultants' form whose names agree. An exact match is refused when the second vote
+    // arrives (br_block_double_vote.sql, external-vote), so only a looser one normally shows here:
+    // every word of the shorter name is in the longer ("Dr. Fahmi" / "Fahmi Aldhahri"). That may be
+    // two different people, so nothing is refused and both votes count until the PD decides.
+    const dups=[];
+    rows.forEach(a=>{if(!a.pk)return;rows.forEach(b=>{
+      if(!b.fk||!a.pk.some(k=>alike(k,b.fk)))return;
+      a.dup="The consultants' form has a vote from \u201C"+b.name+"\u201D";
+      b.dup=a.name+" also voted in the portal";
+      dups.push([a,b]);});});
+    const dupMark=r=>r.dup?el("div",{cls:"bc-dup"},el("span",{cls:"bc-dup-chip"},"Possible double vote"),el("span",{cls:"bc-dup-why"},r.dup)):null;
+    const dupNote=dups.length?el("div",{cls:"bc-dup-note"},
+      el("strong",null,dups.length+" possible double vote"+(dups.length===1?"":"s")+". "),
+      dups.map(d=>d[0].name+" voted in the portal, and the consultants' form has a vote from \u201C"+d[1].name+"\u201D.").join(" ")
+        +" Both votes are counted. If it is the same person, one should be removed before you lock the winners."):null;
     const n=g=>rows.filter(r=>r.group===g).length;
     const tile=g=>el("div",{cls:"bc-tile",st:{padding:"12px 18px",borderRadius:"10px",background:G[g].bg,minWidth:"112px"}},
       el("div",{st:{fontFamily:"'Playfair Display',serif",fontSize:"1.6rem",fontWeight:"700",color:G[g].fg,lineHeight:"1"}},String(n(g))),
@@ -17713,11 +17738,12 @@ function renderBestResident(){
       sub("How the votes add up"),
       el("div",{st:{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(300px,1fr))",gap:"18px"}},sums("senior"),sums("junior")),
       sub("Every ballot"),
+      dupNote,
       el("div",{cls:"tbl-wrap bc-table"},
         el("table",null,
           el("thead",null,el("tr",null,th("Voter"),th("Group"),th("Best Senior"),th("Best Junior"),th("Voted on"))),
           el("tbody",null,...rows.map(r=>el("tr",null,
-            el("td",null,el("div",{st:{fontWeight:"600"}},r.name),r.note?el("div",{st:{fontSize:".74rem",color:"#5C5345"}},r.note):null),
+            el("td",null,el("div",{st:{fontWeight:"600"}},r.name),r.note?el("div",{st:{fontSize:".74rem",color:"#5C5345"}},r.note):null,dupMark(r)),
             el("td",null,badge(r.group)),
             el("td",null,r.senior),
             el("td",null,r.junior),
@@ -17727,6 +17753,7 @@ function renderBestResident(){
       el("div",{cls:"bc-list"},...rows.map(r=>el("div",{cls:"bc-item"},
         el("div",{cls:"bc-top"},el("span",{cls:"bc-name"},r.name),badge(r.group)),
         r.note?el("div",{cls:"bc-note"},r.note):null,
+        dupMark(r),
         el("div",{cls:"bc-picks"},el("span",{cls:"bc-k"},"Senior"),r.senior),
         el("div",{cls:"bc-picks"},el("span",{cls:"bc-k"},"Junior"),r.junior),
         el("div",{cls:"bc-at"},r.at?brWhen(r.at):"")))),

@@ -63,15 +63,23 @@ const ALIASES: Record<string, string> = {
 };
 
 // "Dr.  Omar  H (R3)" -> "omar h"
-function norm(s: unknown) {
-  const k = String(s ?? "")
+function key(s: unknown) {
+  return String(s ?? "")
     .toLowerCase()
     .replace(/\(\s*r\s*\d\s*\)/g, " ")   // a level written after the name
     .replace(/\bdr\b\.?/g, " ")
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
+}
+// A resident's name: the same, then the forms' own spellings.
+function norm(s: unknown) {
+  const k = key(s);
   return ALIASES[k] ?? k;
 }
+
+// Accounts whose portal vote counts with the consultants (the Votes cast tab and
+// best_resident_tally() use the same list).
+const CONSULTANT_ROLES = ["consultant", "pd", "deputy_pd", "dio", "ceo"];
 
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
@@ -129,6 +137,37 @@ Deno.serve(async (req: Request) => {
   const j = pick("Junior", body.junior);
   if ("err" in s) return json({ error: s.err }, 422);
   if ("err" in j) return json({ error: j.err }, 422);
+
+  // One vote per person. A consultant with a portal account may already have voted there; the
+  // form knows only the typed name, so the two are tied by name: the account's display name, or
+  // its name in the consultants list. A match that has a portal vote this quarter is refused, and
+  // the sheet's "Portal status" column says why. A different spelling is not caught here; the
+  // Votes cast tab marks it for the PD. The portal side of the rule is br_block_double_vote.sql.
+  if (source === "consultant" && voterName !== "(anonymous)") {
+    const nk = key(voterName);
+    const [{ data: accts, error: aErr }, { data: cons, error: cErr }] = await Promise.all([
+      sb.from("profiles").select("id,display_name,consultant_id").in("role", CONSULTANT_ROLES),
+      sb.from("consultants").select("id,name"),
+    ]);
+    if (aErr || cErr) return json({ error: "Could not check for an earlier portal vote" }, 500);
+    const listName = new Map((cons ?? []).map((c) => [String(c.id), c.name]));
+    const mine = (accts ?? []).filter((a) =>
+      key(a.display_name) === nk ||
+      (a.consultant_id != null && key(listName.get(String(a.consultant_id))) === nk));
+    if (mine.length) {
+      const { data: cast, error: vErr } = await sb
+        .from("best_resident_votes")
+        .select("profile_id")
+        .eq("academic_year", period.academic_year)
+        .eq("quarter", period.quarter)
+        .in("profile_id", mine.map((a) => a.id));
+      if (vErr) return json({ error: "Could not check for an earlier portal vote" }, 500);
+      if (cast && cast.length) {
+        const who = mine.find((a) => a.id === cast[0].profile_id);
+        return json({ error: `Already voted in the portal as ${who?.display_name ?? voterName}. Each person has one vote.` }, 409);
+      }
+    }
+  }
 
   const at = body.submittedAt ? new Date(String(body.submittedAt)) : new Date();
   const { error: upErr } = await sb.from("best_resident_external_votes").upsert({
