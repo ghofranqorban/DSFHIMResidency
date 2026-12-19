@@ -808,6 +808,10 @@ th.ov-th{text-align:center;}
 .rb-nm.red::after,.rb-nm.amber::after{content:'';position:absolute;top:-1px;right:-1px;width:0;height:0;border-left:7px solid transparent;border-top:7px solid #b52040;border-top-right-radius:6px;}
 .rb-nm.amber::after{border-top-color:#A47A28;}
 .rb-nm.away{opacity:.6;font-weight:500;}
+.rb-nm.ro{cursor:default;}
+.rb-nm.ro:hover{box-shadow:none;}
+.rb-nm.me{background:#fff3eb;border-color:#f0b48f;color:#8E3F24;opacity:1;font-weight:700;}
+.rota-ledger{margin-top:4px;}
 .rb-rlab{display:inline-flex;align-items:center;gap:8px;font-weight:700;font-size:.8rem;white-space:nowrap;}
 .rb-rlab i{width:9px;height:9px;border-radius:2px;flex:none;}
 .rb-rlab small{font-weight:500;font-size:.66rem;color:#6E6455;}
@@ -6604,6 +6608,61 @@ function rotaStripCell(res,n){
         info.split?el("div",{st:{fontSize:".6rem",fontWeight:"700",color:"#c2410c",background:"#fff7ed",borderRadius:"3px",marginTop:"3px",padding:"1px 4px"}},info.splitLabel):null])
   );
 }
+// Block View as the builder's by-rotation sheet: Service | Senior | Juniors | On service, read
+// off the LIVE rota (rotations), not the plan. Read-only: no cap flags, nothing to assign, no
+// double-click. Services follow the builder's order and only those with someone on them are
+// listed; leave is one "Away" row at the foot. Edit Mode keeps its own layout.
+function rotaLedger(p,vr){
+  const isLeave=x=>x==="Annual Leave"||x==="Maternity Leave";
+  const wk=(a,b)=>a>=b?"w"+a:"w"+a+"–"+b;
+  const bw=blockWeeks(p,rotaAY());
+  // First name, with a last initial when two on the rota share it: the builder's rule.
+  const firsts={};vr.forEach(r=>{const f=dname(r.name).trim().split(/\s+/)[0];firsts[f]=(firsts[f]||0)+1;});
+  const short=r=>{const parts=dname(r.name).trim().split(/\s+/);
+    return parts.length<2?parts[0]:firsts[parts[0]]>1?parts[0]+" "+parts[parts.length-1][0]:parts[0];};
+  const by={},away=[],none=[];
+  vr.forEach(r=>{
+    const info=rotCellInfo(r.id,p);
+    // An outside rotator is only listed in the blocks they rotate with us.
+    if(r.outside&&!info.rot&&!(info.lines&&info.lines.length))return;
+    let parts=[];
+    if(info.lines)parts=info.lines.map(l=>({rot:l.rot,wk:wk(l.from,l.from+l.weeks-1)}));
+    else if(info.rot&&info.split&&!isLeave(info.rot)){
+      // The older "rotation + half-block leave" row: one rotation with leave riding on it.
+      const lw=info.weeks,lvFirst=info.position!=="end";
+      parts=[{rot:info.rot,wk:lvFirst?wk(lw+1,bw):wk(1,bw-lw)},{rot:"Annual Leave",wk:lvFirst?wk(1,lw):wk(bw-lw+1,bw)}];
+    }else if(info.rot)parts=[{rot:info.rot,wk:""}];
+    if(!parts.length){none.push({r,wk:""});return;}
+    parts.forEach(l=>{if(isLeave(l.rot))away.push({r,wk:l.wk,rot:l.rot});else(by[l.rot]=by[l.rot]||[]).push({r,wk:l.wk});});
+  });
+  const ord=(x,y)=>(_LVL_ORD[x.r.level]??9)-(_LVL_ORD[y.r.level]??9)||x.r.name.localeCompare(y.r.name);
+  const me=STATE.user&&STATE.user.rid;
+  const chip=(x,cls)=>el("span",{cls:"rb-nm ro"+(cls?" "+cls:"")+(me&&x.r.id===me?" me":""),
+      title:dname(x.r.name)+" · "+x.r.level+(x.rot?" · "+x.rot:"")+(x.wk?" · "+x.wk:"")},
+    el("span",{cls:"lv",st:{background:LC[x.r.level]||"#888"}},x.r.level),short(x.r),
+    x.wk?el("i",{cls:"rb-wk"},x.wk):null);
+  const known=rbRotRows();
+  const rows=known.concat(Object.keys(by).filter(k=>known.indexOf(k)<0).sort()).filter(k=>(by[k]||[]).length);
+  const dim={st:{color:"#6E6455",fontSize:".72rem",fontStyle:"italic"}};
+  const tb=el("tbody");
+  rows.forEach(rot=>{
+    const all=by[rot].slice().sort(ord),sr=all.filter(x=>rbIsSenior(x.r.level)),jr=all.filter(x=>!rbIsSenior(x.r.level));
+    tb.appendChild(el("tr",null,
+      el("td",{cls:"rot",st:{borderLeftColor:rotColor(rot).tx}},el("span",{cls:"nm"},rot),ROT_ABBR[rot]&&ROT_ABBR[rot]!==rot?el("small",null,ROT_ABBR[rot]):null),
+      el("td",{cls:"sr"},sr.length?sr.map(x=>chip(x)):el("span",dim,"no senior")),
+      el("td",{cls:"jr"},jr.length?jr.map(x=>chip(x)):null),
+      el("td",{cls:"hd"},el("div",{cls:"rb-heads"},String(all.length),el("small",null,sr.length+" sr · "+jr.length+" jr")))));
+  });
+  away.sort(ord);
+  tb.appendChild(el("tr",{cls:"away"},el("td",{cls:"rot",st:{borderLeftColor:"#A47A28"}},el("span",{cls:"nm"},"Away"),el("small",null,"leave")),
+    el("td",{colspan:"2"},away.length?away.map(x=>chip(x,"away")):el("span",dim,"nobody on leave this block")),
+    el("td",{cls:"hd"},el("div",{cls:"rb-heads"+(away.length?"":" nil")},away.length?String(away.length):"—"))));
+  if(none.length)tb.appendChild(el("tr",{cls:"free"},el("td",{cls:"rot",st:{borderLeftColor:"rgba(31,26,18,.12)"}},el("span",{cls:"nm"},"No rotation"),el("small",null,"this block")),
+    el("td",{colspan:"2"},none.sort(ord).map(x=>chip(x))),
+    el("td",{cls:"hd"},el("div",{cls:"rb-heads"},String(none.length)))));
+  return el("div",{cls:"rb-gwrap rota-ledger"},el("table",{cls:"rb-ledger"},
+    el("thead",null,el("tr",null,el("th",null,"Service"),el("th",null,"Senior"),el("th",null,"Juniors"),el("th",null,"On service"))),tb));
+}
 function renderRotaBlock(resOverride){
   const p=STATE.rotaPeriod;
   const vr=rotaRoster();
@@ -6648,7 +6707,7 @@ function renderRotaBlock(resOverride){
       ),
       periodPills(p,n=>set({rotaPeriod:n,rotaEdit:false}))
     ),
-    ...rotKeys.map(rot=>{
+    ...(!(STATE.rotaEdit&&rotaCanEdit())?[rotaLedger(p,vr)]:rotKeys.map(rot=>{
       return el("div",{cls:"card"},
         el("div",{cls:"flex-gap",st:{marginBottom:"10px"}},
           el("div",{st:{...rotStyle(rot),borderRadius:"8px",padding:"4px 12px",fontWeight:"700",fontSize:".88rem"}},rot),
@@ -6695,7 +6754,7 @@ function renderRotaBlock(resOverride){
           })
         )
       );
-    })
+    }))
   );
 }
 function renderRotaTimeline(){
