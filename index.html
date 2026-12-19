@@ -966,6 +966,16 @@ th.ov-th{text-align:center;}
 .rb-kv.stack .v .loc{font-size:.7rem;color:rgba(31,26,18,.52);font-weight:400;}
 .rb-foot{padding:14px 26px;border-top:1px solid rgba(31,26,18,.07);display:flex;justify-content:space-between;align-items:center;gap:12px;background:#F6EFE2;}
 .rb-lbl{font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:rgba(31,26,18,.55);}
+/* Phone: the two-pane panel becomes one scrolling column, rotations in a single list. The cap tip needs a hover, so it and its hint are hidden. */
+@media(max-width:600px){
+  .rb-phead{padding:16px 16px 12px;}
+  .rb-pbody{display:block;overflow-y:auto;}
+  .rb-pleft{padding:14px 16px 16px;overflow:visible;}
+  .rb-pright{width:auto;border-left:none;border-top:1px solid rgba(31,26,18,.08);padding:14px 16px 18px;overflow:visible;}
+  .rb-rotlist{grid-template-columns:1fr;}
+  .rb-foot{padding:12px 16px;}
+  .rb-pright .rb-tip,.rb-hov{display:none;}
+}
 /* ─── Calendar ─── */
 .cl-hero{background:linear-gradient(135deg,#7c3a20 0%,#c96a4a 55%,#e8956d 100%);border-radius:18px;padding:20px 24px 32px;position:relative;overflow:hidden;color:#FEFBF3;}
 .cl-hero::after{content:'';position:absolute;right:-60px;top:-70px;width:230px;height:230px;border-radius:50%;background:rgba(254,251,243,.09);}
@@ -15286,6 +15296,9 @@ function rbPrefillModal(){
           fills.length?"Prefill "+fills.length+" cell"+(fills.length===1?"":"s")
           :stale?"Clear "+stale+" stale cell"+(stale===1?"":"s"):"Nothing to fill"))));
 }
+// Touch screens have no reliable double-click, so on a phone or tablet one tap opens the panel.
+function rbTapOpens(){return !!(window.matchMedia&&matchMedia("(max-width:600px),(pointer:coarse)").matches);}
+function rbOpenProp(fn){return rbTapOpens()?{onClick:fn}:{onDblclick:fn};}
 function rbOpenCell(rid,blk){
   const segs=(ROTA_PLAN[rid]||{})[String(blk)]||[];
   const bw=blockWeeks(blk,PLAN_AY);
@@ -15477,9 +15490,9 @@ function renderRotaBuilder(){
     el("span",{onClick:()=>set({rbBlock:Math.min(blocks.length,vBlk+1)}),title:"Next block"},"\u203a"));
   const title=byRot?"Block "+vBlk+" by rotation":"The grid";
   const blurb=view==="grid"
-    ?["Double-click any cell to assign. A corner flag means that rotation is still below its minimum cap — ",
+    ?[(rbTapOpens()?"Tap":"Double-click")+" any cell to assign. A corner flag means that rotation is still below its minimum cap — ",
         el("b",{st:{color:"#A47A28"}},"amber")," for R1, ",el("b",{st:{color:"#b52040"}},"red")," for R2 and above."]
-    :[fmtBlockRange(vBlk,PLAN_AY)+" – "+fmtBlockRange(vBlk,PLAN_AY,true)+" · "+rows.length+" residents. Senior is R3–R4, junior R1–R2. Double-click a name to reassign; a corner flag is a cap shortfall."];
+    :[fmtBlockRange(vBlk,PLAN_AY)+" – "+fmtBlockRange(vBlk,PLAN_AY,true)+" · "+rows.length+" residents. Senior is R3–R4, junior R1–R2. "+(rbTapOpens()?"Tap":"Double-click")+" a name to reassign; a corner flag is a cap shortfall."];
   secB.appendChild(el("div",{st:{display:"flex",alignItems:"flex-start",justifyContent:"space-between",gap:"16px",flexWrap:"wrap",marginBottom:"14px"}},
     el("div",{st:{maxWidth:"620px"}},
       el("h2",{st:{fontFamily:"'Playfair Display',serif",fontSize:"1.3rem",fontWeight:"400",margin:"0 0 4px"}},title,byRot?bnav:null),
@@ -15568,7 +15581,7 @@ function renderRotaBuilder(){
         const bg=off?"":(plain?rotColor(segs[0].rot).bg:(selBlk===b?"rgba(201,106,74,.05)":""));
         tr.appendChild(el("td",{st:bg?{background:bg}:{}},
           el("div",{cls:"rb-cell"+(off?" off":""),st:editable?{}:(off?{cursor:"not-allowed"}:{cursor:"not-allowed",opacity:".72"}),
-            onDblclick:()=>{if(editable)rbOpenCell(r.id,b);else showToast("Block "+b+" is "+planBlockState(b)+" — ask the PD to reopen it.","warning");}},...kids)));
+            ...rbOpenProp(()=>{if(editable)rbOpenCell(r.id,b);else showToast("Block "+b+" is "+planBlockState(b)+" — ask the PD to reopen it.","warning");})},...kids)));
       });
       tb.appendChild(tr);
     });
@@ -15621,7 +15634,7 @@ function rbNameChip(r,s,blk,flag,extraCls){
   const editable=planBlockEditable(blk);
   return el("span",{cls:"rb-nm"+(flag?" "+flag:"")+(extraCls?" "+extraCls:""),
     title:dname(r.name)+" · "+planSegText((ROTA_PLAN[r.id]||{})[String(blk)])+(flag?" · below minimum cap":""),
-    onDblclick:()=>{if(editable)rbOpenCell(r.id,blk);else showToast("Block "+blk+" is "+planBlockState(blk)+" — ask the PD to reopen it.","warning");}},...kids);
+    ...rbOpenProp(()=>{if(editable)rbOpenCell(r.id,blk);else showToast("Block "+blk+" is "+planBlockState(blk)+" — ask the PD to reopen it.","warning");})},...kids);
 }
 // First name only, with a last initial when two residents share it — the on-call grid's rule.
 function rbShortName(r){
@@ -15660,7 +15673,7 @@ function rbAddControl(blk,rot,roster){
   if(!open)return btn;
   const free=rbUnassigned(blk,roster);
   const pick=el("div",{cls:"rb-pick"},
-    el("div",{cls:"t"},free.length?free.length+" without a rotation in Block "+blk+" — pick one for "+(ROT_ABBR[rot]||rot):"Everyone has a rotation in Block "+blk+" — double-click a name to move them here."),
+    el("div",{cls:"t"},free.length?free.length+" without a rotation in Block "+blk+" — pick one for "+(ROT_ABBR[rot]||rot):"Everyone has a rotation in Block "+blk+" — "+(rbTapOpens()?"tap":"double-click")+" a name to move them here."),
     ...free.map(r=>el("span",{cls:"rb-nm",onClick:()=>rbAssignTo(r.id,blk,rot)},
       el("span",{cls:"lv",st:{background:LC[planLevel(r)]||"#888"}},planLevel(r)),rbChipName(r))));
   return el("div",{st:{width:"100%"}},btn,pick);
@@ -15764,8 +15777,8 @@ function rbCellPanel(){
     :lvOn?(lvMode==="start"
         ?"Weeks 1–"+lvWeeks+" are leave. The rotation below runs weeks "+(lvWeeks+1)+"–"+bw+"."
         :"The rotation below runs weeks 1–"+(bw-lvWeeks)+". Weeks "+(bw-lvWeeks+1)+"–"+bw+" are leave.")
-    :split?"Split "+bound+" + "+(bw-bound)+". Click a week to move the boundary; click week "+bw+" for a single rotation."
-    :"One rotation for the whole block. Click an earlier week to split it.";
+    :split?"Split "+bound+" + "+(bw-bound)+". "+(rbTapOpens()?"Tap":"Click")+" a week to move the boundary; "+(rbTapOpens()?"tap":"click")+" week "+bw+" for a single rotation."
+    :"One rotation for the whole block. "+(rbTapOpens()?"Tap":"Click")+" an earlier week to split it.";
   // Only rendered when the block has an approved leave or already carries one, so blocks
   // with no leave look exactly as they did before. Switched on by default when approved.
   const lvSwitchOn=wholeLv||lvOn;
@@ -15917,7 +15930,7 @@ function rbCellPanel(){
         lvBanner,
         segTabs,
         el("div",{cls:"rb-lbl",st:{marginTop:"18px"}},"Assign rotation",
-          el("span",{st:{textTransform:"none",letterSpacing:"0",fontWeight:"500"}}," — hover any specialty for its cap")),
+          el("span",{cls:"rb-hov",st:{textTransform:"none",letterSpacing:"0",fontWeight:"500"}}," — hover any specialty for its cap")),
         rotList),
       rail),
     el("div",{cls:"rb-foot"},
