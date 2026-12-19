@@ -3982,8 +3982,9 @@ async function brCastVote(seniorId,juniorId){
     voted_senior_id:seniorId?parseInt(seniorId,10):null,
     voted_junior_id:juniorId?parseInt(juniorId,10):null
   },{onConflict:"profile_id,academic_year,quarter"});
-  if(error){showToast("Could not save vote: "+error.message);return;}
+  if(error){showToast("Could not save vote: "+error.message);return false;}
   await loadBestResident();
+  return true;
 }
 async function brSaveRow(fields,failMsg){
   const p=brPeriod();
@@ -17610,7 +17611,7 @@ function renderBestResident(){
           )
         )
       );
-    } else if(myVote){
+    } else if(myVote&&!STATE.brVoteEdit){
       voteSection=el("div",null,
         el("div",{cls:"card",st:{background:"#f0f9ec",border:"2px solid #7ab648",maxWidth:"640px",marginBottom:"16px"}},
           el("div",{st:{display:"flex",gap:"10px",alignItems:"center"}},
@@ -17625,7 +17626,14 @@ function renderBestResident(){
         el("div",{cls:"sh",st:{fontSize:".8rem",maxWidth:"640px"}},"You voted for: ",
           el("strong",null,myVote.voted_senior_id?(dname(brPerson(myVote.voted_senior_id,ay)?.name||"")||"—")+" (Senior)":"—"), " · ",
           el("strong",null,myVote.voted_junior_id?(dname(brPerson(myVote.voted_junior_id,ay)?.name||"")||"—")+" (Junior)":"—")
-        )
+        ),
+        // A vote can be changed for as long as voting is open (this branch is only reached then).
+        // The form opens with the current choices; nothing changes until it is saved. Not offered
+        // on a vote the PD has removed: it would stay removed whatever was saved over it.
+        myVote.removed_at?null:el("div",{st:{marginTop:"14px"}},
+          el("button",{cls:"sbtn ghost",onClick:()=>set({brVoteEdit:true,
+            brVoteSenior:myVote.voted_senior_id!=null?String(myVote.voted_senior_id):"",
+            brVoteJunior:myVote.voted_junior_id!=null?String(myVote.voted_junior_id):""})},"Change my vote"))
       );
     } else {
       // Active voting form
@@ -17634,13 +17642,18 @@ function renderBestResident(){
       const selfLevel=selfRes?.level;
       let _snrSel=STATE.brVoteSenior||"";
       let _jnrSel=STATE.brVoteJunior||"";
+      const editing=!!(myVote&&STATE.brVoteEdit);
+      const voteName=id=>id!=null?(dname(brPerson(id,ay)?.name||"")||"—"):"—";
       voteSection=el("div",null,
+        editing?el("div",{cls:"sh",st:{fontSize:".84rem",maxWidth:"640px",marginBottom:"12px",color:"#1F1A12"}},
+          "Your current vote: ",el("strong",null,voteName(myVote.voted_senior_id)+" (Senior)")," · ",
+          el("strong",null,voteName(myVote.voted_junior_id)+" (Junior)"),". It stays as it is until you save a new one."):null,
         el("div",{st:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"16px",maxWidth:"640px",marginBottom:"16px"}},
           el("div",{cls:"card"},
             el("div",{cls:"card-title",st:{color:"#B8860B",fontSize:".82rem"}}," Best Senior Resident"),
             el("select",{value:_snrSel,onChange:e=>set({brVoteSenior:e.target.value})},
               el("option",{value:""},"— Select a resident —"),
-              ...seniors.filter(r=>r.id!==selfRid).map(r=>el("option",{value:r.id},dname(r.name)+" ("+r.level+")"))
+              ...seniors.filter(r=>r.id!==selfRid).map(r=>el("option",{value:r.id,selected:String(r.id)===String(_snrSel)},dname(r.name)+" ("+r.level+")"))
             ),
             el("div",{cls:"sh",st:{fontSize:".78rem",marginTop:"6px"}},"R3 and R4 residents · You cannot vote for yourself")
           ),
@@ -17648,7 +17661,7 @@ function renderBestResident(){
             el("div",{cls:"card-title",st:{color:"#c0504d",fontSize:".82rem"}}," Best Junior Resident"),
             el("select",{value:_jnrSel,onChange:e=>set({brVoteJunior:e.target.value})},
               el("option",{value:""},"— Select a resident —"),
-              ...juniors.filter(r=>r.id!==selfRid).map(r=>el("option",{value:r.id},dname(r.name)+" ("+r.level+")"))
+              ...juniors.filter(r=>r.id!==selfRid).map(r=>el("option",{value:r.id,selected:String(r.id)===String(_jnrSel)},dname(r.name)+" ("+r.level+")"))
             ),
             el("div",{cls:"sh",st:{fontSize:".78rem",marginTop:"6px"}},"R1 and R2 residents · Your vote is confidential")
           )
@@ -17657,9 +17670,14 @@ function renderBestResident(){
           st:{fontSize:".9rem",padding:"12px 28px",background:"linear-gradient(135deg,#c96a4a,#b85a3a)"},
           async onClick(){
             if(!_snrSel||!_jnrSel){showToast("Please select both a Senior and a Junior before submitting.","warning");return;}
-            await brCastVote(_snrSel,_jnrSel);
+            if(await brCastVote(_snrSel,_jnrSel)){
+              if(editing)showToast("Your vote has been changed.","success");
+              set({brVoteEdit:false,brVoteSenior:"",brVoteJunior:""});
+            }
           }
-        }," Submit My Vote"),
+        },editing?"Save my new vote":" Submit My Vote"),
+        editing?el("button",{cls:"sbtn ghost",st:{fontSize:".9rem",padding:"12px 22px",marginLeft:"10px"},
+          onClick:()=>set({brVoteEdit:false,brVoteSenior:"",brVoteJunior:""})},"Keep my current vote"):null,
         el("p",{cls:"sh",st:{marginTop:"10px",fontSize:".78rem"}},"Votes are confidential and count equally whatever your role.")
       );
     }
