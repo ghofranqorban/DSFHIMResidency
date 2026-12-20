@@ -3556,6 +3556,17 @@ function renderReauthModal(){
     )
   );
 }
+// Private account fields (contact e-mail, calendar link code, calendar choices) are not read from the
+// profiles table: the database hands each account its own through profile_private(), and the PD and
+// Deputy every contact e-mail. Never go back to select("*") on profiles; those columns are closed.
+const PROFILE_COLS="id,username,role,display_name,resident_id,consultant_id,created_at,login_disabled_at";
+async function profilePrivateRows(){try{const r=await sb.rpc("profile_private");return r.error?[]:(r.data||[]);}catch(e){return[];}}
+async function addMyPrivate(profile){
+  if(!profile)return profile;
+  const mine=(await profilePrivateRows()).find(x=>x.id===profile.id);
+  if(mine){profile.contact_email=mine.contact_email;profile.calendar_token=mine.calendar_token;profile.calendar_prefs=mine.calendar_prefs;}
+  return profile;
+}
 function mapProfileToUser(profile){
   return{user:profile.username,role:profile.role,name:profile.display_name,rid:profile.resident_id||null,cid:profile.consultant_id||null,contactEmail:profile.contact_email||"",profileId:profile.id};
 }
@@ -3590,7 +3601,7 @@ async function loadCoreData(){
     got=await Promise.all([
       sb.from("consultants").select("*").eq("active",true).order("created_at"),
       sb.from("residents").select("*").eq("active",true).order("created_at"),
-      sb.from("profiles").select("*"),
+      sb.from("profiles").select(PROFILE_COLS),
       sb.from("account_privileges").select("*"),
       sb.from("kpi_scores").select("*").eq("academic_year",CURRENT_ACADEMIC_YEAR),
       sb.from("promotion_log").select("academic_year").order("academic_year",{ascending:false}).limit(1)
@@ -3602,6 +3613,7 @@ async function loadCoreData(){
     await new Promise(r=>setTimeout(r,700*n));
   }
   const[{data:cons,error:cerr},{data:res,error:rerr0},{data:profs,error:perr},{data:privs,error:pverr},{data:kpisc,error:kpierr},{data:plog}]=got;
+  if(profs&&profs.length){const pv={};(await profilePrivateRows()).forEach(x=>{pv[x.id]=x;});profs.forEach(q=>{if(pv[q.id])q.contact_email=pv[q.id].contact_email;});}
   const rerr=rerr0||(!(res&&res.length)?{message:"the residents list came back empty"}:null);
   // Profiles and privileges failing leaves a usable but wrong page (missing buttons), so they
   // count as a failed load as well; whatever did arrive is still applied below.
@@ -5055,6 +5067,8 @@ function visRes(){
   return[];
 }
 function canEdit(){const r=STATE.user?.role;return isPdRole(r)||r==="chief";}
+// Counseling is written by the Program Director and the deputy only (database rule since 20 Dec 2026).
+function counselCanEdit(){const r=STATE.user?.role;return r==="pd"||r==="deputy_pd";}
 function isPD(){return isPdRole(STATE.user?.role);}
 function isConsultant(){return STATE.user?.role==="consultant";}
 function isResident(){return STATE.user?.role==="resident";}
@@ -5824,7 +5838,8 @@ function renderLogin(){
       btn.disabled=false;btn.textContent="Sign In";
       return;
     }
-    const{data:profile,error:perr}=await sb.from("profiles").select("*").eq("id",data.user.id).single();
+    const{data:profile,error:perr}=await sb.from("profiles").select(PROFILE_COLS).eq("id",data.user.id).single();
+    await addMyPrivate(profile);
     if(perr||!profile){
       errEl.textContent="No profile found for this account. Contact the PD.";
       await sb.auth.signOut();
@@ -12180,7 +12195,7 @@ function renderCounselRecordsList(res,records,u){
       const isRecipient=!!(u.profileId&&rec.recipient_profile_id===u.profileId);
       const expanded=STATE.counselExpandId===rec.id;
       return el("div",{st:{borderBottom:"1px solid #f0ece6"}},
-        STATE.counselEditId===rec.id&&canEdit()&&!locked
+        STATE.counselEditId===rec.id&&counselCanEdit()&&!locked
           ?el("div",{st:{padding:"12px 0"}},renderCounselForm(res.id,rec))
           :el("div",null,
             el("div",{st:{display:"flex",alignItems:"flex-start",gap:"8px",padding:"13px 0",cursor:"pointer"},onClick:()=>set({counselExpandId:expanded?null:rec.id,counselEditId:null})},
@@ -12200,8 +12215,8 @@ function renderCounselRecordsList(res,records,u){
                   ?" Countersigned by "+profileName(rec.acknowledged_by)+" on "+fmtDate((rec.acknowledged_at||"").slice(0,10))
                   :"Pending countersignature from "+profileName(rec.recipient_profile_id),
                 el("span",{st:{flex:"1"}}),
-                canEdit()&&!locked?el("button",{cls:"sbtn ghost",st:{fontSize:".75rem",padding:"3px 8px"},onClick:e=>{e.stopPropagation();set({counselEditId:rec.id,counselExpandId:null,counselShowForm:false});}},"Edit"):null,
-                canEdit()?el("button",{cls:"sbtn danger",st:{fontSize:".72rem",padding:"3px 7px"},onClick:async e=>{
+                counselCanEdit()&&!locked?el("button",{cls:"sbtn ghost",st:{fontSize:".75rem",padding:"3px 8px"},onClick:e=>{e.stopPropagation();set({counselEditId:rec.id,counselExpandId:null,counselShowForm:false});}},"Edit"):null,
+                counselCanEdit()?el("button",{cls:"sbtn danger",st:{fontSize:".72rem",padding:"3px 7px"},onClick:async e=>{
                   e.stopPropagation();
                   showConfirm("Delete this counseling record? This cannot be undone.",async()=>{
                     await sb.from("counseling").delete().eq("id",rec.id);
@@ -12237,13 +12252,13 @@ function renderCounselingDrawer(){
         el("div",{st:{fontWeight:"700",fontSize:"1rem",color:"#1F1A12"}},dname(res.name)),
         el("div",{st:{fontSize:".76rem",color:"rgba(31,26,18,.35)",marginTop:"2px"}},res.level+(FULL_ROTA[res.id]&&FULL_ROTA[res.id][CURRENT_PERIOD]?" · "+FULL_ROTA[res.id][CURRENT_PERIOD]:""))
       ),
-      canEdit()?el("button",{cls:"sbtn primary",st:{flexShrink:"0",fontSize:".78rem"},onClick:()=>set({counselShowForm:!STATE.counselShowForm,counselEditId:null,counselExpandId:null})},STATE.counselShowForm?"Cancel":"+ Add Record"):null,
+      counselCanEdit()?el("button",{cls:"sbtn primary",st:{flexShrink:"0",fontSize:".78rem"},onClick:()=>set({counselShowForm:!STATE.counselShowForm,counselEditId:null,counselExpandId:null})},STATE.counselShowForm?"Cancel":"+ Add Record"):null,
       el("button",{st:{background:"none",border:"none",fontSize:"1.2rem",color:"rgba(31,26,18,.35)",cursor:"pointer",padding:"2px 6px",lineHeight:"1",flexShrink:"0"},onClick:()=>set({counselDrawerRes:null,counselShowForm:false,counselEditId:null,counselExpandId:null})},"")
     ),
     cnt!==null?el("div",{st:{margin:"10px 18px 0",padding:"7px 12px",borderRadius:"8px",fontSize:".8rem",fontWeight:"600",background:alertBg,color:alertColor}},
       cnt===0?" No counseling records — all clear.":cnt===1?"1 counseling record — monitoring required.":" "+cnt+" counseling records — SCFHS threshold reached." ):null,
     el("div",{st:{flex:"1",overflowY:"auto",padding:"0 18px 24px"}},
-      STATE.counselShowForm&&canEdit()?el("div",{st:{paddingTop:"14px"}},renderCounselForm(res.id,null)):null,
+      STATE.counselShowForm&&counselCanEdit()?el("div",{st:{paddingTop:"14px"}},renderCounselForm(res.id,null)):null,
       renderCounselRecordsList(res,records,u)
     )
   );
@@ -12251,8 +12266,8 @@ function renderCounselingDrawer(){
 
 function renderCounseling(){
   const u=STATE.user;
-  // ── Resident view: own records only ──────────────────────────────────────
-  if(u?.role==="resident"){
+  // ── Resident view: own records only (a chief resident is a resident here) ─
+  if(u?.role==="resident"||u?.role==="chief"){
     const res=resById(u.rid);
     if(!res)return el("div",{cls:"content"},el("button",{cls:"back-btn",onClick:()=>set({mod:null})},"Back"),el("p",null,"No resident record found."));
     if(COUNSEL_CACHE[res.id]===undefined){COUNSEL_CACHE[res.id]=null;loadCounsel(res.id);}
@@ -13932,16 +13947,16 @@ function renderProfileCounsel(res){
   return el("div",{cls:"card"},
     el("div",{cls:"flex-gap",st:{marginBottom:"12px"}},
       el("span",{cls:"card-title",st:{margin:"0"}},"Counseling — "+res.name),
-      el("button",{cls:"sbtn primary",onClick:()=>set({counselShowForm:!STATE.counselShowForm,counselEditId:null})},STATE.counselShowForm?"Cancel":"+ Add")
+      counselCanEdit()?el("button",{cls:"sbtn primary",onClick:()=>set({counselShowForm:!STATE.counselShowForm,counselEditId:null})},STATE.counselShowForm?"Cancel":"+ Add"):null
     ),
-    STATE.counselShowForm?renderCounselForm(res.id,null):null,
+    STATE.counselShowForm&&counselCanEdit()?renderCounselForm(res.id,null):null,
     !Array.isArray(records)?el("p",{cls:"sh"},"Loading…"):
     records.length===0?el("p",{cls:"sh"},"No records"):
     el("div",null,
       ...records.map(rec=>{
         const locked=!!rec.acknowledged_at;
         return el("div",{st:{border:"1px solid #e2e8f0",borderRadius:"10px",padding:"12px",marginBottom:"8px"}},
-          STATE.counselEditId===rec.id&&!locked?renderCounselForm(res.id,rec):
+          STATE.counselEditId===rec.id&&!locked&&counselCanEdit()?renderCounselForm(res.id,rec):
           el("div",null,
             el("div",{cls:"flex-gap",st:{marginBottom:"6px"}},
               el("div",{st:{flex:"1"}},
@@ -13949,13 +13964,13 @@ function renderProfileCounsel(res){
                 el("div",{cls:"sub"},fmtDate(rec.date)+" · "+profileName(rec.issued_by))
               ),
               locked?el("span",{cls:"bdg",st:{background:"#dcfce7",color:"#166534"}},"Countersigned"):el("span",{cls:"bdg",st:{background:"#fef9c3",color:"#854d0e"}},"Pending"),
-              !locked?el("button",{cls:"sbtn ghost",st:{fontSize:".75rem",padding:"3px 8px"},onClick:()=>set({counselEditId:rec.id,counselShowForm:false})},"Edit"):null,
-              el("button",{cls:"sbtn danger",st:{fontSize:".75rem",padding:"3px 8px"},onClick:async()=>{
+              !locked&&counselCanEdit()?el("button",{cls:"sbtn ghost",st:{fontSize:".75rem",padding:"3px 8px"},onClick:()=>set({counselEditId:rec.id,counselShowForm:false})},"Edit"):null,
+              counselCanEdit()?el("button",{cls:"sbtn danger",st:{fontSize:".75rem",padding:"3px 8px"},onClick:async()=>{
                 showConfirm("Delete this counseling record? This cannot be undone.",async()=>{
                   await sb.from("counseling").delete().eq("id",rec.id);
                   loadCounsel(res.id);
                 },"Delete","danger");
-              }},"Del")
+              }},"Del"):null
             ),
             el("p",{st:{fontSize:".82rem",color:"#475569"}},rec.details),
             el("p",{cls:"sh",st:{marginTop:"4px"}},
@@ -23957,7 +23972,8 @@ function rsFormLine(rid){
   try{
     const{data:{session}}=await sb.auth.getSession();
     if(session){
-      const{data:profile}=await sb.from("profiles").select("*").eq("id",session.user.id).single();
+      const{data:profile}=await sb.from("profiles").select(PROFILE_COLS).eq("id",session.user.id).single();
+      await addMyPrivate(profile);
       // A session that outlived a disable is dropped here; the ban stops any new sign-in.
       if(profile&&profile.login_disabled_at){await sb.auth.signOut();}
       else if(profile){
