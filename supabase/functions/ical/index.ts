@@ -291,6 +291,32 @@ Deno.serve(async (req) => {
         "END:VEVENT",
       );
     });
+
+    // Rotations the Program Director released early (rota_early_release): shown for a block
+    // only while the live rota holds nothing for it, each part on its own weeks, and marked
+    // "(early)" because it may still change until the block is published.
+    const liveBlocks = new Set((rots ?? []).map((r: { block_number: number }) => r.block_number));
+    const { data: early } = await sb
+      .from("rota_early_release")
+      .select("block_number, segment, week_start, weeks, rotation_name")
+      .eq("resident_id", resId)
+      .eq("academic_year", ay);
+    (early ?? []).forEach((e: { block_number: number; segment: number; week_start: number; weeks: number; rotation_name: string }) => {
+      if (liveBlocks.has(e.block_number)) return;
+      const b0 = blockStartDate(e.block_number, ay);
+      const start = new Date(b0.getTime() + (Math.max(1, e.week_start || 1) - 1) * 7 * 86400000);
+      const end = new Date(start.getTime() + (e.weeks || 4) * 7 * 86400000);
+      push(
+        "BEGIN:VEVENT",
+        fold("SUMMARY:B" + e.block_number + " \u2013 " + icsEscape(e.rotation_name) + " (early)"),
+        "DTSTART;VALUE=DATE:" + icsDate(start),
+        "DTEND;VALUE=DATE:" + icsDate(end),
+        fold("DESCRIPTION:Block " + e.block_number + " \u2022 " + icsEscape(e.rotation_name) + " \u2022 released early, may still change until the block is published \u2022 DSFH IM"),
+        "CATEGORIES:Rotation",
+        fold("UID:dsfh-early-" + resId + "-b" + e.block_number + "-s" + e.segment + "-" + ay + "@dsfh.local"),
+        "END:VEVENT",
+      );
+    });
   }
 
   // ── 2. On-Call duties ──────────────────────────────────────────────────────

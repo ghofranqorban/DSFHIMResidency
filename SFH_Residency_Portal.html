@@ -1735,6 +1735,14 @@ function earlySegs(ay,rid,blk){
 }
 function earlyWk(s){return s.weeks>=4?"":"Wk "+s.weekStart+(s.weeks>1?"-"+(s.weekStart+s.weeks-1):"");}
 function earlyAny(ay,rid){const p=(EARLY_ROTA[ay]||{})[rid]||{};return Object.keys(p).some(b=>earlySegs(ay,rid,b));}
+// A block the live rota has nothing in, but which carries released entries.
+function rotaBlockEarlyOnly(p){
+  if(STATE.rotaEdit)return false;
+  const live=rotaMap(),e=EARLY_ROTA[rotaAY()]||{},k=String(p);
+  if(Object.keys(live).some(rid=>(live[rid]||{})[k]))return false;
+  return Object.keys(e).some(rid=>(e[rid][k]||[]).length);
+}
+const EARLY_TAG_ST={fontSize:".56rem",fontWeight:"700",letterSpacing:".08em",color:"#7a5a10"};
 // What the plan holds, per rotation type, in the blocks that are not published yet.
 function rbEarlyPlanRows(){
   const rows=[];
@@ -1925,6 +1933,16 @@ function rotCellInfo(resId,block){
   const splitLabel=split?(meta.position==="end"?"AL: Wk 3-4":"AL: Wk 1-2"):"";
   const segs=(rotaSegs()[resId]||{})[String(block)]||[];
   const bw=blockWeeks(block,rotaAY());
+  // Released early and nothing live yet: every rota view shows it as it would a published
+  // entry, flagged `early` (PD, 21 Dec 2026: "it should be treated as a published record").
+  // Never while Edit Mode is open: the editors save what they are given into the live rota.
+  const es=(!rot&&!segs.length&&!STATE.rotaEdit)?earlySegs(rotaAY(),resId,block):null;
+  if(es){
+    if(es.length===1&&es[0].weekStart<=1&&es[0].weeks>=Math.min(bw,4))
+      return{rot:es[0].rot,split:false,weeks:0,position:"none",splitLabel:"",lines:null,early:true};
+    return{rot:es[0].rot,split:false,weeks:0,position:"none",splitLabel:"",early:true,
+      lines:es.map(s=>({rot:s.rot,from:s.weekStart,weeks:s.weeks,wk:rotaWk(s.weekStart,s.weeks)}))};
+  }
   let lines=null;
   const partial=s=>s.weekStart>1||(s.weeks>0&&s.weeks<Math.min(bw,4));
   if(segs.length>1||(segs.length===1&&!segs[0].leaveWeeks&&partial(segs[0]))){
@@ -3448,6 +3466,19 @@ function downloadRotationICS(resId){
   // 1 ── Rotation blocks (all-day, 4-week spans)
   ROTA_PERIODS.forEach((_,i)=>{
     const blockNum=i+1;
+    const es=earlySegs(CURRENT_ACADEMIC_YEAR,resId,blockNum);
+    if(es){
+      // Released early: one entry per released part, on its own weeks, and marked as such.
+      const b0=blockStartDate(blockNum,CURRENT_ACADEMIC_YEAR);if(!b0)return;
+      es.forEach(sg=>{
+        const st=new Date(b0.getTime()+(sg.weekStart-1)*7*86400000),en=new Date(st.getTime()+sg.weeks*7*86400000);
+        lines.push("BEGIN:VEVENT","DTSTART;VALUE=DATE:"+icsDate(st),"DTEND;VALUE=DATE:"+icsDate(en),
+          "SUMMARY:B"+blockNum+" – "+icsEscape(ROT_ABBR[sg.rot]||sg.rot)+" (early)",
+          "DESCRIPTION:"+icsEscape(sg.rot+" · released early, may still change until Block "+blockNum+" is published"),
+          "UID:dsfh-early-"+resId+"-b"+blockNum+"-s"+sg.seg+"@dsfh.local","END:VEVENT");
+      });
+      return;
+    }
     const rot=fullRota[String(blockNum)];if(!rot)return;
     const start=blockStartDate(blockNum,CURRENT_ACADEMIC_YEAR);if(!start)return;
     const endExcl=new Date(start.getTime()+28*86400000);
@@ -6777,7 +6808,7 @@ function rotaStripCell(res,n){
   const rot=(info.lines?info.lines[0].rot:info.rot)||"—";
   const wkNote=t=>el("div",{st:{fontSize:".6rem",fontWeight:"700",color:"#5C5345",marginTop:"1px"}},t);
   // Released early: shown like any rotation, with the word Early under it (PD's choice, 21 Dec 2026).
-  const early=(open&&!info.lines&&!info.rot)?earlySegs(rotaAY(),res.id,n):null;
+  const early=(open&&info.early)?earlySegs(rotaAY(),res.id,n):null;
   if(early)return el("div",{
     st:{...rotStyle(early[0].rot),borderRadius:"8px",padding:"8px 10px",minWidth:"70px",textAlign:"center",
       border:rotaIsCur(n)?"2px solid #f59e0b":"2px solid transparent",cursor:"default"},
@@ -6848,6 +6879,10 @@ function rotaLedger(p,vr){
       el("td",{cls:"jr"},jr.length?jr.map(x=>chip(x)):null),
       el("td",{cls:"hd"},el("div",{cls:"rb-heads"},String(all.length),el("small",null,sr.length+" sr · "+jr.length+" jr")))));
   });
+  // A block that is not published and shows only what was released early: the residents with
+  // nothing released are not "without a rotation", their block is simply not out yet.
+  const earlyOnly=rotaBlockEarlyOnly(p);
+  if(earlyOnly)none.length=0;
   away.sort(ord);
   tb.appendChild(el("tr",{cls:"away"},el("td",{cls:"rot",st:{borderLeftColor:"#A47A28"}},el("span",{cls:"nm"},"Away"),el("small",null,"leave")),
     el("td",{colspan:"2"},away.length?away.map(x=>chip(x,"away")):el("span",dim,"nobody on leave this block")),
@@ -6855,7 +6890,10 @@ function rotaLedger(p,vr){
   if(none.length)tb.appendChild(el("tr",{cls:"free"},el("td",{cls:"rot",st:{borderLeftColor:"rgba(31,26,18,.12)"}},el("span",{cls:"nm"},"No rotation"),el("small",null,"this block")),
     el("td",{colspan:"2"},none.sort(ord).map(x=>chip(x))),
     el("td",{cls:"hd"},el("div",{cls:"rb-heads"},String(none.length)))));
-  return el("div",{cls:"rb-gwrap rota-ledger"},el("table",{cls:"rb-ledger"},
+  return el("div",{cls:"rb-gwrap rota-ledger"},
+    earlyOnly?el("div",{st:{fontSize:".8rem",color:"#5C5345",padding:"0 2px 12px",lineHeight:"1.55"}},
+      "Block "+p+" is not published yet. Only the rotations released early are shown here; they may still change, and everyone else's rotation will appear when the block is published."):null,
+    el("table",{cls:"rb-ledger"},
     el("thead",null,el("tr",null,el("th",null,"Service"),el("th",null,"Senior"),el("th",null,"Juniors"),el("th",null,"On service"))),tb));
 }
 function renderRotaBlock(resOverride){
@@ -7088,11 +7126,13 @@ function renderRotaTable(resOverride){
                     el("div",{st:{display:"flex",flexDirection:"column",alignItems:"center",gap:"3px"}},
                       ...info.lines.flatMap(l=>[
                         el("span",{cls:"rot-badge",st:rotStyle(l.rot)},ROT_ABBR[l.rot]||l.rot),
-                        el("span",{st:{fontSize:".6rem",fontWeight:"700",color:"#5C5345"}},l.wk)])));
+                        el("span",{st:{fontSize:".6rem",fontWeight:"700",color:"#5C5345"}},l.wk)]),
+                      info.early?el("span",{st:EARLY_TAG_ST,title:"Released early: may still change until this block is published"},"EARLY"):null));
                   return el("td",{st:{background:rotaIsCur(p)?"#fffbeb":"",textAlign:"center",verticalAlign:"middle"}},
                     rot?el("div",{st:{display:"flex",flexDirection:"column",alignItems:"center",gap:"2px"}},
                       el("span",{cls:"rot-badge",st:rotStyle(rot)},ROT_ABBR[rot]||rot),
-                      info.split?el("span",{st:{fontSize:".6rem",fontWeight:"700",color:"#c2410c",background:"#fff7ed",borderRadius:"3px",padding:"1px 5px",border:"1px solid #fed7aa"}},info.splitLabel):null
+                      info.split?el("span",{st:{fontSize:".6rem",fontWeight:"700",color:"#c2410c",background:"#fff7ed",borderRadius:"3px",padding:"1px 5px",border:"1px solid #fed7aa"}},info.splitLabel):null,
+                      info.early?el("span",{st:EARLY_TAG_ST,title:"Released early: may still change until this block is published"},"EARLY"):null
                     ):el("span",{cls:"sh"},"—")
                   );
                 })
@@ -9790,8 +9830,8 @@ function exportRota(){
       const cols=ROTA_PERIODS.map((_,i)=>{
         if(!rotaBlockOpen(i+1))return "";
         const info=rotCellInfo(r.id,i+1);
-        if(info.lines)return info.lines.map(l=>l.rot+" ("+l.wk+")").join(" / ");
-        return info.rot+(info.split?" (½ AL)":"");
+        if(info.lines)return info.lines.map(l=>l.rot+" ("+l.wk+")").join(" / ")+(info.early?" [early]":"");
+        return info.rot+(info.split?" (½ AL)":"")+(info.early?" [early]":"");
       });
       rows.push([officialName(r)+(r.outside?" (outside rotator"+(r.specialty?", "+r.specialty:"")+")":""),r.level,...cols]);
     });
