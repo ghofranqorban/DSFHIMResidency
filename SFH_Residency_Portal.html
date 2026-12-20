@@ -1705,6 +1705,113 @@ function rotaRoster(){
   return out;
 }
 function rotaRes(id){return rotaRoster().find(r=>r.id==id)||null;}
+// ── Early release (PD, 21 Dec 2026) ──
+// The builder publishes a whole block at a time. The Program Director can also release chosen
+// rotation types (leave, electives, clinics, or any other she ticks) for blocks that are still
+// draft. Those entries live in rota_early_release, APART from `rotations`: on-call, the SCFHS
+// statistics and the attendance export read `rotations` and must keep seeing only complete,
+// published blocks. A released entry is shown only where the live rota has nothing for that
+// resident and block, so a block published later simply takes over.
+let EARLY_ROTA={};   // ay -> residentId -> block -> [{seg,rot,weekStart,weeks}]
+let EARLY_STATUS={}; // ay -> {rotations:[...],at}
+async function loadEarlyRota(){
+  const[a,b]=await Promise.all([
+    fetchAllRows(()=>sb.from("rota_early_release").select("id,academic_year,resident_id,block_number,segment,week_start,weeks,rotation_name").gte("academic_year",CURRENT_ACADEMIC_YEAR).order("id")),
+    sb.from("rota_early_release_status").select("*")]);
+  const map={},st={};
+  (a.error?[]:(a.data||[])).forEach(r=>{
+    const y=map[r.academic_year]=map[r.academic_year]||{},p=y[r.resident_id]=y[r.resident_id]||{},k=String(r.block_number);
+    (p[k]=p[k]||[]).push({seg:r.segment,rot:r.rotation_name,weekStart:r.week_start||1,weeks:r.weeks||4});
+  });
+  Object.values(map).forEach(y=>Object.values(y).forEach(p=>Object.values(p).forEach(l=>l.sort((x,z)=>x.weekStart-z.weekStart||x.seg-z.seg))));
+  (b.error?[]:(b.data||[])).forEach(r=>{st[r.academic_year]={rotations:r.rotations||[],at:r.released_at};});
+  EARLY_ROTA=map;EARLY_STATUS=st;
+}
+function earlySegs(ay,rid,blk){
+  const live=ay===CURRENT_ACADEMIC_YEAR?FULL_ROTA:(ay===CURRENT_ACADEMIC_YEAR+1?NEXT_ROTA.map:null);
+  if(!live||(live[rid]||{})[String(blk)])return null;
+  const l=((EARLY_ROTA[ay]||{})[rid]||{})[String(blk)];
+  return l&&l.length?l:null;
+}
+function earlyWk(s){return s.weeks>=4?"":"Wk "+s.weekStart+(s.weeks>1?"-"+(s.weekStart+s.weeks-1):"");}
+function earlyAny(ay,rid){const p=(EARLY_ROTA[ay]||{})[rid]||{};return Object.keys(p).some(b=>earlySegs(ay,rid,b));}
+// What the plan holds, per rotation type, in the blocks that are not published yet.
+function rbEarlyPlanRows(){
+  const rows=[];
+  Object.keys(ROTA_PLAN).forEach(rid=>Object.keys(ROTA_PLAN[rid]).forEach(b=>{
+    if(planBlockState(parseInt(b))==="published")return;
+    (ROTA_PLAN[rid][b]||[]).forEach(s=>{
+      if(s.rot)rows.push({rid:parseInt(rid),blk:parseInt(b),seg:s.seg,rot:s.rot,weekStart:s.weekStart||1,weeks:s.weeks||4});
+      if(s.leaveWeeks>0)rows.push({rid:parseInt(rid),blk:parseInt(b),seg:s.seg+50,rot:"Annual Leave",weekStart:s.leavePos==="end"?Math.max(1,5-s.leaveWeeks):1,weeks:s.leaveWeeks});
+    });
+  }));
+  return rows;
+}
+async function rbEarlyRelease(names){
+  const{data,error}=await sb.rpc("rota_release_early",{p_ay:PLAN_AY,p_rotations:names});
+  if(error){showToast("Not released: "+error.message,"error");return;}
+  await loadEarlyRota();buildLeaveData();
+  STATE.rbEarlySel=null;
+  showToast(names.length?(data||0)+" entries released to residents.":"Early release withdrawn.","success");
+  render();
+}
+function rbEarlySection(){
+  const canRel=canApproveRota(),st=EARLY_STATUS[PLAN_AY]||null;
+  const rows=rbEarlyPlanRows(),count={},people={};
+  rows.forEach(r=>{count[r.rot]=(count[r.rot]||0)+1;(people[r.rot]=people[r.rot]||{})[r.rid]=1;});
+  const first=["Annual Leave","Maternity Leave","Elective","Outpatient Clinic"];
+  const names=Object.keys(count).sort((a,b)=>{const i=first.indexOf(a),j=first.indexOf(b);return(i<0?99:i)-(j<0?99:j)||a.localeCompare(b);});
+  const sel=STATE.rbEarlySel||(st?st.rotations.slice():[]);
+  const chosen=names.filter(n=>sel.includes(n));
+  const nEntries=chosen.reduce((a,n)=>a+count[n],0);
+  const who={};chosen.forEach(n=>Object.keys(people[n]).forEach(r=>{who[r]=1;}));
+  // Since the last release: entries in the plan that differ from what residents were shown.
+  let drift=0;
+  if(st){
+    const key=r=>[r.rid,r.blk,r.seg,r.rot,r.weekStart,r.weeks].join("|");
+    const now=new Set(rows.filter(r=>st.rotations.includes(r.rot)).map(key)),was=new Set();
+    Object.keys(EARLY_ROTA[PLAN_AY]||{}).forEach(rid=>Object.keys(EARLY_ROTA[PLAN_AY][rid]).forEach(b=>{
+      if(planBlockState(parseInt(b))==="published")return;
+      EARLY_ROTA[PLAN_AY][rid][b].forEach(s=>was.add([rid,b,s.seg,s.rot,s.weekStart,s.weeks].join("|")));}));
+    now.forEach(k=>{if(!was.has(k))drift++;});was.forEach(k=>{if(!now.has(k))drift++;});
+  }
+  const same=st&&sel.length===st.rotations.length&&sel.every(n=>st.rotations.includes(n));
+  const tick=on=>{const d=document.createElement("div");
+    d.style.cssText="width:18px;height:18px;border-radius:5px;flex:none;margin-top:1px;display:flex;align-items:center;justify-content:center;"+(on?"background:#c96a4a;":"border:1.5px solid rgba(31,26,18,.3);background:#FEFBF3;");
+    if(on)d.innerHTML='<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="#FEFBF3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.5l2.4 2.4 4.6-5.3"/></svg>';
+    return d;};
+  const actions=el("div",{st:{display:"flex",gap:"8px",alignItems:"center",flexWrap:"wrap"}});
+  if(canRel){
+    const label=st?(same&&!drift?"Released":"Release again"):"Release to residents";
+    const dis=!chosen.length||(st&&same&&!drift);
+    actions.appendChild(el("button",{cls:"sbtn primary",disabled:dis,st:dis?{opacity:".45",cursor:"default"}:{},onClick:()=>{if(dis)return;showConfirm(
+      "Release "+nEntries+" entr"+(nEntries===1?"y":"ies")+" ("+chosen.join(", ")+") to "+Object.keys(who).length+" residents? They will see these in the blocks that are not published yet, marked Early. Everything else in those blocks stays hidden.",
+      ()=>rbEarlyRelease(chosen),"Release","primary");}},label));
+    if(st)actions.appendChild(el("button",{cls:"sbtn ghost",onClick:()=>showConfirm(
+      "Withdraw the early release? Residents will no longer see these entries until each block is published.",
+      ()=>rbEarlyRelease([]),"Withdraw","danger")},"Withdraw"));
+  }
+  const fmtD=x=>new Date(x).toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"});
+  const note=!names.length?"Every block is published; there is nothing left to release early."
+    :st?"Released on "+fmtD(st.at)+": "+st.rotations.join(", ")+"."+(drift?" "+drift+" change"+(drift===1?"":"s")+" made in the plan since then "+(drift===1?"is":"are")+" not shown to residents yet. Release again to send "+(drift===1?"it":"them")+".":" Residents see what the plan holds now.")
+    :chosen.length?"Not released yet. "+nEntries+" entr"+(nEntries===1?"y":"ies")+" for "+Object.keys(who).length+" residents would be shown."
+    :"Nothing is released. Tick the rotation types residents should see before their blocks are published.";
+  return el("div",{st:{padding:"34px 0 0"}},
+    el("div",{st:{display:"flex",alignItems:"flex-start",justifyContent:"space-between",gap:"16px",flexWrap:"wrap",marginBottom:"16px"}},
+      el("div",{st:{maxWidth:"70ch"}},
+        el("h2",{st:{fontFamily:"'Playfair Display',serif",fontSize:"1.3rem",fontWeight:"400",margin:"0 0 4px"}},"Early release"),
+        el("div",{st:{fontSize:".82rem",color:"rgba(31,26,18,.55)",lineHeight:"1.55"}},"Choose the rotation types residents may see for the whole year now. Everything else in a draft block stays hidden until you publish that block.")),
+      actions),
+    el("div",{st:{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(230px,1fr))",borderTop:"1px solid rgba(31,26,18,.08)"}},
+      ...names.map(n=>{const on=sel.includes(n);
+        return el("div",{st:{padding:"13px 14px",display:"flex",gap:"11px",alignItems:"flex-start",borderBottom:"1px solid rgba(31,26,18,.08)",cursor:canRel?"pointer":"default"},
+          onClick:canRel?()=>set({rbEarlySel:on?sel.filter(x=>x!==n):sel.concat([n])}):null},
+          tick(on),
+          el("div",null,
+            el("div",{st:{fontSize:".88rem",fontWeight:on?"700":"500",color:"#1F1A12"}},n),
+            el("div",{st:{fontSize:".76rem",color:"rgba(31,26,18,.55)",marginTop:"2px"}},count[n]+" entr"+(count[n]===1?"y":"ies")+" · "+Object.keys(people[n]).length+" resident"+(Object.keys(people[n]).length===1?"":"s"))));})),
+    el("div",{st:{fontSize:".78rem",color:drift?"#8a3a1c":"rgba(31,26,18,.55)",fontWeight:drift?"600":"400",padding:"12px 0 0"}},note));
+}
 async function loadRotations(){
   const{data,error}=await sb.from("rotations").select("*").eq("academic_year",CURRENT_ACADEMIC_YEAR);
   const idx=rotaIndex(error?[]:data);
@@ -1714,6 +1821,7 @@ async function loadRotations(){
     const rots=Object.values(FULL_ROTA[r.id]||{}).filter(x=>MANDATORY.includes(x));
     ROT_H[r.id]=[...new Set(rots)].sort();
   });
+  await loadEarlyRota();
   buildLeaveData();
   render();
 }
@@ -2135,6 +2243,16 @@ function buildLeaveData(){
         rota.push({period:p,label,rot:lvWeeks+"wk"+(lvWeeks===1?"":"s")+" "+kindLabel+" ("+position+")"+(other?" + "+other:""),partial:true,weeks:lvWeeks,position,kind:kindLabel==="Maternity Leave"?"maternity":"annual"});
       }else if(isLv(rot)||lv.length){
         rota.push({period:p,label,rot:isLv(rot)?rot:lv[0].rot,kind:(isLv(rot)?rot:lv[0].rot).includes("Maternity")?"maternity":"annual"});
+      }else if(!rot&&!segs.length&&earlySegs(CURRENT_ACADEMIC_YEAR,r.id,p)){
+        // Leave released early for a block that is not published yet: planned, and counted.
+        const es=earlySegs(CURRENT_ACADEMIC_YEAR,r.id,p).filter(x=>isLv(x.rot));
+        const w=es.reduce((a,x)=>a+(x.weeks||4),0);
+        if(es.length){
+          const kind=es[0].rot.includes("Maternity")?"maternity":"annual",kl=kind==="maternity"?"Maternity Leave":"Annual Leave";
+          if(w<4){const position=es[0].weekStart<=1?"start":"end";
+            rota.push({period:p,label,rot:w+"wk"+(w===1?"":"s")+" "+kl+" ("+position+"), planned",partial:true,weeks:w,position,kind,planned:true});}
+          else rota.push({period:p,label,rot:kl+", planned",kind,planned:true});
+        }
       }else if(meta){
         // Split-block case: 2wks Annual/Maternity Leave + the rest of the block on `rot`.
         const kindLabel=meta.kind==="maternity"?"Maternity Leave":"Annual Leave";
@@ -6658,6 +6776,17 @@ function rotaStripCell(res,n){
   const info=open?rotCellInfo(res.id,n):{rot:"",lines:null};
   const rot=(info.lines?info.lines[0].rot:info.rot)||"—";
   const wkNote=t=>el("div",{st:{fontSize:".6rem",fontWeight:"700",color:"#5C5345",marginTop:"1px"}},t);
+  // Released early: shown like any rotation, with the word Early under it (PD's choice, 21 Dec 2026).
+  const early=(open&&!info.lines&&!info.rot)?earlySegs(rotaAY(),res.id,n):null;
+  if(early)return el("div",{
+    st:{...rotStyle(early[0].rot),borderRadius:"8px",padding:"8px 10px",minWidth:"70px",textAlign:"center",
+      border:rotaIsCur(n)?"2px solid #f59e0b":"2px solid transparent",cursor:"default"},
+    title:early.map(s=>s.rot+(earlyWk(s)?" ("+earlyWk(s)+")":"")).join(" + ")+". Released early: it may still change until Block "+n+" is published."},
+    el("div",{st:{fontSize:".7rem",fontWeight:"700",color:"#94a3b8"}},"B"+n),
+    ...early.flatMap((s,i)=>[
+      el("div",{st:{fontSize:".78rem",fontWeight:"700",marginTop:i?"5px":"4px",color:rotColor(s.rot).tx}},ROT_ABBR[s.rot]||s.rot),
+      earlyWk(s)?wkNote(earlyWk(s)):null]),
+    el("div",{st:{fontSize:".56rem",fontWeight:"700",letterSpacing:".08em",color:"#7a5a10",marginTop:"4px"}},"EARLY"));
   return el("div",{
     st:{...rotStyle(rot),borderRadius:"8px",padding:"8px 10px",minWidth:"70px",textAlign:"center",
       border:rotaIsCur(n)?"2px solid #f59e0b":"2px solid transparent",cursor:"default",opacity:open?"1":".45"},
@@ -6876,7 +7005,9 @@ function renderResidentOwnRota(rid){
       el("div",{st:{display:"flex",gap:"6px",minWidth:"max-content",paddingBottom:"6px"}},
         ...rotaPeriods(rotaAY()).map((lbl,i)=>rotaStripCell(res,i+1))
       )
-    )
+    ),
+    earlyAny(rotaAY(),res.id)?el("div",{st:{fontSize:".78rem",color:"#5C5345",padding:"10px 2px 0"}},
+      "Entries marked Early are in blocks that are not published yet. They are shown ahead of time and may still change."):null
   );
 }
 function renderRotaTable(resOverride){
@@ -15595,6 +15726,7 @@ function renderRotaBuilder(){
     secA.appendChild(pend);
   }
   wrap.appendChild(secA);
+  wrap.appendChild(rbEarlySection());
 
   // ── the grid ──
   const secB=el("div",{st:{padding:"20px 0 0"}});
