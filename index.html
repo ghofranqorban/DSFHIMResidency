@@ -3481,7 +3481,42 @@ function downloadRotationICS(resId){
     }
     const rot=fullRota[String(blockNum)];if(!rot)return;
     const start=blockStartDate(blockNum,CURRENT_ACADEMIC_YEAR);if(!start)return;
-    const endExcl=new Date(start.getTime()+28*86400000);
+    const bw=blockWeeks(blockNum,CURRENT_ACADEMIC_YEAR);
+    // A block laid out in parts (half-block leave beside a rotation, or two rotations sharing
+    // the block) gets one entry per part on its own weeks, the same rule as rotCellInfo and
+    // the phone feed. It used to be one four-week entry for the block's first rotation.
+    const segs=(ROTA_SEGS[resId]||{})[String(blockNum)]||[];
+    const meta=(ROTA_LEAVE_META[resId]||{})[String(blockNum)];
+    const partial=x=>x.weekStart>1||(x.weeks>0&&x.weeks<Math.min(bw,4));
+    let parts=null;
+    if(segs.length>1||(segs.length===1&&(segs[0].leaveWeeks>0||partial(segs[0])))){
+      parts=[];let next=1;
+      segs.forEach(x=>{
+        const n=x.weeks||(segs.length>1?Math.floor(bw/segs.length):bw),from=x.weekStart||next;
+        if(x.leaveWeeks>0){
+          const first=x.leavePos!=="end";
+          parts.push({rot:"Annual Leave",from:first?from:from+n,weeks:x.leaveWeeks});
+          parts.push({rot:x.rot,from:first?from+x.leaveWeeks:from,weeks:n});
+          next=from+n+x.leaveWeeks;
+        }else{parts.push({rot:x.rot,from,weeks:n});next=from+n;}
+      });
+    }else if(!segs.length&&meta&&meta.weeks>0&&rot!=="Annual Leave"){
+      // Rota loaded without segments: the older "rotation + half-block leave" meta.
+      const lw=meta.weeks,work=Math.max(1,Math.min(bw,4)-lw),first=meta.position!=="end";
+      parts=[{rot:"Annual Leave",from:first?1:work+1,weeks:lw},{rot,from:first?lw+1:1,weeks:work}];
+    }
+    if(parts){
+      parts.sort((x,y)=>x.from-y.from);
+      parts.forEach((l,k)=>{
+        const st=new Date(start.getTime()+(l.from-1)*7*86400000),en=new Date(st.getTime()+l.weeks*7*86400000),wk=rotaWk(l.from,l.weeks);
+        lines.push("BEGIN:VEVENT","DTSTART;VALUE=DATE:"+icsDate(st),"DTEND;VALUE=DATE:"+icsDate(en),
+          "SUMMARY:B"+blockNum+" – "+icsEscape(ROT_ABBR[l.rot]||l.rot)+" ("+wk+")",
+          "DESCRIPTION:"+icsEscape(res.name+" • Block "+blockNum+" • "+l.rot+" • "+wk+" • DSFH IM"),
+          "CATEGORIES:Rotation","COLOR:green","UID:dsfh-rot-"+resId+"-b"+blockNum+"-p"+(k+1)+"@dsfh.local","END:VEVENT");
+      });
+      return;
+    }
+    const endExcl=new Date(start.getTime()+bw*7*86400000);
     lines.push("BEGIN:VEVENT", "DTSTART;VALUE=DATE:"+icsDate(start), "DTEND;VALUE=DATE:"+icsDate(endExcl), "SUMMARY:B"+blockNum+" – "+icsEscape(ROT_ABBR[rot]||rot), "DESCRIPTION:"+icsEscape(res.name+" • Block "+blockNum+" • "+rot+" • DSFH IM"), "CATEGORIES:Rotation", "COLOR:green", "UID:dsfh-rot-"+resId+"-b"+blockNum+"@dsfh.local", "END:VEVENT");
   });
 
