@@ -1783,7 +1783,7 @@ function rbEarlySection(){
   const actions=el("div",{st:{display:"flex",gap:"8px",alignItems:"center",flexWrap:"wrap"}});
   if(canRel){
     const label=st?(same&&!drift?"Released":"Release again"):"Release to residents";
-    const dis=!chosen.length||(st&&same&&!drift);
+    const dis=!chosen.length||!!(st&&same&&!drift); // a real boolean: el() writes any other value as an attribute, and disabled="null" still disables
     actions.appendChild(el("button",{cls:"sbtn primary",disabled:dis,st:dis?{opacity:".45",cursor:"default"}:{},onClick:()=>{if(dis)return;showConfirm(
       "Release "+nEntries+" entr"+(nEntries===1?"y":"ies")+" ("+chosen.join(", ")+") to "+Object.keys(who).length+" residents? They will see these in the blocks that are not published yet, marked Early. Everything else in those blocks stays hidden.",
       ()=>rbEarlyRelease(chosen),"Release","primary");}},label));
