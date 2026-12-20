@@ -2132,17 +2132,24 @@ function buildLeaveData(){
         const other=segs.filter(x=>!isLv(x.rot)).map(x=>x.rot).join(" / ");
         const position=(lv[0].weekStart||1)<=1?"start":"end";
         const kindLabel=lv[0].rot.includes("Maternity")?"Maternity Leave":"Annual Leave";
-        rota.push({period:p,label,rot:lvWeeks+"wk"+(lvWeeks===1?"":"s")+" "+kindLabel+" ("+position+")"+(other?" + "+other:""),partial:true,weeks:lvWeeks,position});
+        rota.push({period:p,label,rot:lvWeeks+"wk"+(lvWeeks===1?"":"s")+" "+kindLabel+" ("+position+")"+(other?" + "+other:""),partial:true,weeks:lvWeeks,position,kind:kindLabel==="Maternity Leave"?"maternity":"annual"});
       }else if(isLv(rot)||lv.length){
-        rota.push({period:p,label,rot:isLv(rot)?rot:lv[0].rot});
+        rota.push({period:p,label,rot:isLv(rot)?rot:lv[0].rot,kind:(isLv(rot)?rot:lv[0].rot).includes("Maternity")?"maternity":"annual"});
       }else if(meta){
         // Split-block case: 2wks Annual/Maternity Leave + the rest of the block on `rot`.
         const kindLabel=meta.kind==="maternity"?"Maternity Leave":"Annual Leave";
-        rota.push({period:p,label,rot:meta.weeks+"wks "+kindLabel+" ("+meta.position+") + "+rot,partial:true,weeks:meta.weeks,position:meta.position});
+        rota.push({period:p,label,rot:meta.weeks+"wks "+kindLabel+" ("+meta.position+") + "+rot,partial:true,weeks:meta.weeks,position:meta.position,kind:meta.kind==="maternity"?"maternity":"annual"});
       }
     }
   });
 }
+// Maternity leave is time away from training, made up before the completion certificate; it does
+// not use the four weeks of annual leave (SCFHS executive rules on trainee leave, Article 1(5);
+// PD, 21 Dec 2026). So it is added up on its own. A maternity block the PD has "approved" from
+// the rota became a record named "Rota leave B<n>": that record is maternity too.
+function lvMatBlocks(ld){return new Set(((ld&&ld.rota)||[]).filter(l=>l.kind==="maternity").map(l=>l.period));}
+function lvIsMatRec(x,mat){const m=x.comment&&x.comment.match(/Rota leave B(\d+)/);return!!m&&mat.has(parseInt(m[1]));}
+function lvMaternityDays(ld){return((ld&&ld.rota)||[]).filter(l=>l.kind==="maternity").reduce((a,l)=>a+(l.partial?l.weeks*7:28),0);}
 buildLeaveData();
 let COMM_MEM={};
 let COMM_SC={};
@@ -9736,19 +9743,19 @@ function exportQuizAll(){
 }
 function exportLeave(){
   const vr=visRes();
-  const headers=["Resident","Level","Rota Blocks","Annual Used (days)","Edu Used (days)","Absences (days)","Remaining (of "+annualQuota()+"d)"];
+  const headers=["Resident","Level","Rota Blocks","Annual Used (days)","Edu Used (days)","Absences (days)","Maternity (days, to be made up)","Remaining (of "+annualQuota()+"d)"];
   const rows=vr.map(r=>{
     const ld=LEAVE_DATA[r.id]||{rota:[],manual:[],absences:[]};
     const approvedBlocks=new Set(ld.manual.map(m=>{const mt=m.comment?.match(/Rota leave B(\d+)/);return mt?parseInt(mt[1]):null;}).filter(Boolean));
-    const rotaDays=ld.rota.reduce((a,l)=>a+(approvedBlocks.has(l.period)?0:(l.partial?l.weeks*7:28)),0);
-    const annualApproved=ld.manual.filter(x=>x.approved&&!x.comment?.startsWith("[EDU]")).reduce((a,x)=>a+(x.days||0),0);
+    const rotaDays=ld.rota.reduce((a,l)=>a+((approvedBlocks.has(l.period)||l.kind==="maternity")?0:(l.partial?l.weeks*7:28)),0);
+    const annualApproved=ld.manual.filter(x=>x.approved&&!x.comment?.startsWith("[EDU]")&&!lvIsMatRec(x,lvMatBlocks(ld))).reduce((a,x)=>a+(x.days||0),0);
     const eduApproved=ld.manual.filter(x=>x.approved&&x.comment?.startsWith("[EDU]")).reduce((a,x)=>a+(x.days||0),0);
     const absenceDays=ld.absences.reduce((a,x)=>a+(x.days||0),0);
     const remaining=annualQuota()-(annualApproved+rotaDays);
-    return[officialName(r),r.level,ld.rota.length,annualApproved+rotaDays,eduApproved,absenceDays,remaining];
+    return[officialName(r),r.level,ld.rota.length,annualApproved+rotaDays,eduApproved,absenceDays,lvMaternityDays(ld),remaining];
   });
   const ws=XLSX.utils.aoa_to_sheet([headers,...rows]);
-  ws["!cols"]=[{wch:24},{wch:6},{wch:14},{wch:18},{wch:16},{wch:16},{wch:18}];
+  ws["!cols"]=[{wch:24},{wch:6},{wch:14},{wch:18},{wch:16},{wch:16},{wch:28},{wch:18}];
   const wb=XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb,ws,"Leave Summary");
   XLSX.writeFile(wb,"Leave_Summary_AY"+CURRENT_ACADEMIC_YEAR+"_"+(CURRENT_ACADEMIC_YEAR+1).toString().slice(2)+".xlsx");
@@ -11794,6 +11801,7 @@ function renderLeaveList(vr){
             el("th",{st:{textAlign:"center"}},"Annual Used"),
             el("th",{st:{textAlign:"center"}},"Edu Used"),
             el("th",{st:{textAlign:"center"}},"Absences"),
+            el("th",{st:{textAlign:"center"}},"Maternity"),
             el("th",{st:{textAlign:"center"}},"Remaining ("+annualQuota()+"d)"),
             el("th",null,"")
           )
@@ -11802,8 +11810,8 @@ function renderLeaveList(vr){
           ...vr.map(r=>{
             const ld=LEAVE_DATA[r.id]||{rota:[],manual:[],absences:[]};
             const approvedBlocks=new Set(ld.manual.map(m=>{const mt=m.comment?.match(/Rota leave B(\d+)/);return mt?parseInt(mt[1]):null;}).filter(Boolean));
-            const rotaDays=ld.rota.reduce((a,l)=>a+(approvedBlocks.has(l.period)?0:(l.partial?l.weeks*7:28)),0);
-            const annualApproved=ld.manual.filter(x=>x.approved&&!x.comment?.startsWith("[EDU]")).reduce((a,x)=>a+(x.days||0),0);
+            const rotaDays=ld.rota.reduce((a,l)=>a+((approvedBlocks.has(l.period)||l.kind==="maternity")?0:(l.partial?l.weeks*7:28)),0);
+            const annualApproved=ld.manual.filter(x=>x.approved&&!x.comment?.startsWith("[EDU]")&&!lvIsMatRec(x,lvMatBlocks(ld))).reduce((a,x)=>a+(x.days||0),0);
             const eduApproved=ld.manual.filter(x=>x.approved&&x.comment?.startsWith("[EDU]")).reduce((a,x)=>a+(x.days||0),0);
             const absenceDays=ld.absences.reduce((a,x)=>a+(x.days||0),0);
             const remaining=annualQuota()-(annualApproved+rotaDays);
@@ -11814,6 +11822,7 @@ function renderLeaveList(vr){
               el("td",{st:{textAlign:"center"}},(annualApproved+rotaDays)+" d"),
               el("td",{st:{textAlign:"center",color:eduApproved>7?"#dc2626":"#7c3aed"}},eduApproved+" d"),
               el("td",{st:{textAlign:"center",color:absenceDays>0?"#dc2626":"inherit"}},absenceDays+" d"),
+              el("td",{st:{textAlign:"center"},title:"Time away from training, made up before the completion certificate. Does not use annual leave."},lvMaternityDays(ld)+" d"),
               el("td",{st:{textAlign:"center",fontWeight:"700",color:remaining<0?"#dc2626":remaining<7?"#A47A28":"#26523A"}},remaining+" d"),
               el("td",null,el("button",{cls:"sbtn ghost",st:{fontSize:".78rem"},onClick:()=>set({leaveSelRes:r.id})},"View"))
             );
@@ -11945,14 +11954,14 @@ function renderLeaveDetail(rid,onBack){
   const ANNUAL_QUOTA=annualQuota();
   const EDU_QUOTA=eduQuota();
   // Split manual leaves into annual vs educational ([EDU] prefix in comment)
-  const annualLeaves=ld.manual.filter(x=>x.approved&&!x.comment?.startsWith("[EDU]"));
+  const annualLeaves=ld.manual.filter(x=>x.approved&&!x.comment?.startsWith("[EDU]")&&!lvIsMatRec(x,lvMatBlocks(ld)));
   const eduLeaves=ld.manual.filter(x=>x.approved&&x.comment?.startsWith("[EDU]"));
   const annualApproved=annualLeaves.reduce((a,x)=>a+(x.days||0),0);
   const eduApproved=eduLeaves.reduce((a,x)=>a+(x.days||0),0);
   const absenceDays=ld.absences.reduce((a,x)=>a+(x.days||0),0);
   // Rota days that haven't been formally approved yet
   const approvedBlocks=new Set(ld.manual.map(m=>{const mt=m.comment?.match(/Rota leave B(\d+)/);return mt?parseInt(mt[1]):null;}).filter(Boolean));
-  const rotaDays=ld.rota.reduce((a,l)=>a+(approvedBlocks.has(l.period)?0:(l.partial?l.weeks*7:28)),0);
+  const rotaDays=ld.rota.reduce((a,l)=>a+((approvedBlocks.has(l.period)||l.kind==="maternity")?0:(l.partial?l.weeks*7:28)),0);
   const totalUsedAnnual=annualApproved+rotaDays;
   const annualRemaining=ANNUAL_QUOTA-totalUsedAnnual;
   const eduRemaining=EDU_QUOTA-eduApproved;
