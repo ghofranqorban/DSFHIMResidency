@@ -25,9 +25,17 @@ jobs:
 
       - uses: actions/configure-pages@v5
 
+      # Only the page and what it loads go to the website. The SQL files, scripts and notes in
+      # this repository are not part of the site and must not be served from its address.
+      - name: Collect the site's own files
+        run: |
+          mkdir _site
+          cp index.html SFH_Residency_Portal.html .nojekyll _site/
+          cp -R assets _site/assets
+
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: .
+          path: _site
 
       - name: Deploy (attempt 1)
         id: deploy1
