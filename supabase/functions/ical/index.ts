@@ -272,24 +272,74 @@ Deno.serve(async (req) => {
   if (prefs.rota && resId) {
     const { data: rots } = await sb
       .from("rotations")
-      .select("block_number, rotation_name")
+      .select("block_number, rotation_name, segment, week_start, weeks, leave_weeks, leave_position")
       .eq("resident_id", resId)
       .eq("academic_year", ay);
 
-    (rots ?? []).forEach((r: { block_number: number; rotation_name: string }) => {
-      const start = blockStartDate(r.block_number, ay);
-      // DTEND is exclusive, so this is the day after the block's last day.
-      const end = new Date(start.getTime() + blockWeeks(r.block_number, ay) * 7 * 86400000);
-      push(
-        "BEGIN:VEVENT",
-        fold("SUMMARY:B" + r.block_number + " \u2013 " + icsEscape(r.rotation_name)),
-        "DTSTART;VALUE=DATE:" + icsDate(start),
-        "DTEND;VALUE=DATE:" + icsDate(end),
-        fold("DESCRIPTION:Block " + r.block_number + " \u2022 " + icsEscape(r.rotation_name) + " \u2022 DSFH IM"),
-        "CATEGORIES:Rotation",
-        fold("UID:dsfh-rot-" + resId + "-b" + r.block_number + "-" + ay + "@dsfh.local"),
-        "END:VEVENT",
-      );
+    // A block can be laid out in parts: half-block leave beside a rotation, or two
+    // rotations sharing the block. Each part gets its own entry on its own weeks, the way
+    // the portal's rota pages show it (rotCellInfo). A whole-block rotation keeps the single
+    // entry and the UID it always had, so phones update it in place.
+    type RotRow = { block_number: number; rotation_name: string; segment: number | null; week_start: number | null;
+      weeks: number | null; leave_weeks: number | null; leave_position: string | null };
+    const byBlock: Record<number, RotRow[]> = {};
+    ((rots ?? []) as RotRow[]).forEach((r) => { (byBlock[r.block_number] = byBlock[r.block_number] || []).push(r); });
+    Object.keys(byBlock).map(Number).sort((x, y) => x - y).forEach((blk) => {
+      const segs = byBlock[blk].sort((x, y) => (x.segment || 1) - (y.segment || 1));
+      const bw = blockWeeks(blk, ay);
+      const b0 = blockStartDate(blk, ay);
+      const day = (weekFrom: number) => new Date(b0.getTime() + (weekFrom - 1) * 7 * 86400000);
+      const s0 = segs[0];
+      const whole = segs.length === 1 && !(s0.leave_weeks && s0.leave_weeks > 0) &&
+        !((s0.week_start || 1) > 1 || ((s0.weeks || 0) > 0 && (s0.weeks || 0) < Math.min(bw, 4)));
+      if (whole) {
+        push(
+          "BEGIN:VEVENT",
+          fold("SUMMARY:B" + blk + " \u2013 " + icsEscape(s0.rotation_name)),
+          "DTSTART;VALUE=DATE:" + icsDate(b0),
+          // DTEND is exclusive, so this is the day after the block's last day.
+          "DTEND;VALUE=DATE:" + icsDate(day(bw + 1)),
+          fold("DESCRIPTION:Block " + blk + " \u2022 " + icsEscape(s0.rotation_name) + " \u2022 DSFH IM"),
+          "CATEGORIES:Rotation",
+          fold("UID:dsfh-rot-" + resId + "-b" + blk + "-" + ay + "@dsfh.local"),
+          "END:VEVENT",
+        );
+        return;
+      }
+      const parts: { rot: string; from: number; weeks: number }[] = [];
+      let next = 1;
+      segs.forEach((s) => {
+        // Rows from before week_start existed carry none, so they follow on from the last one.
+        const n = s.weeks || (segs.length > 1 ? Math.floor(bw / segs.length) : bw);
+        const from = s.week_start || next;
+        const lw = s.leave_weeks || 0;
+        if (lw > 0) {
+          // The older "rotation + half-block leave" row: n is the whole row, leave rides on it.
+          const lone = segs.length === 1 && !s.weeks;
+          const work = lone ? Math.max(1, Math.min(bw, 4) - lw) : n;
+          const first = s.leave_position !== "end";
+          parts.push({ rot: "Annual Leave", from: first ? from : from + work, weeks: lw });
+          parts.push({ rot: s.rotation_name, from: first ? from + lw : from, weeks: work });
+          next = from + work + lw;
+        } else {
+          parts.push({ rot: s.rotation_name, from, weeks: n });
+          next = from + n;
+        }
+      });
+      parts.sort((x, y) => x.from - y.from);
+      parts.forEach((l, i) => {
+        const wk = l.weeks <= 1 ? "Wk " + l.from : "Wk " + l.from + "-" + (l.from + l.weeks - 1);
+        push(
+          "BEGIN:VEVENT",
+          fold("SUMMARY:B" + blk + " \u2013 " + icsEscape(l.rot) + " (" + wk + ")"),
+          "DTSTART;VALUE=DATE:" + icsDate(day(l.from)),
+          "DTEND;VALUE=DATE:" + icsDate(day(l.from + l.weeks)),
+          fold("DESCRIPTION:Block " + blk + " \u2022 " + icsEscape(l.rot) + " \u2022 " + wk + " \u2022 DSFH IM"),
+          "CATEGORIES:Rotation",
+          fold("UID:dsfh-rot-" + resId + "-b" + blk + "-" + ay + "-p" + (i + 1) + "@dsfh.local"),
+          "END:VEVENT",
+        );
+      });
     });
 
     // Rotations the Program Director released early (rota_early_release): shown for a block
