@@ -5055,6 +5055,8 @@ function visRes(){
   return[];
 }
 function canEdit(){const r=STATE.user?.role;return isPdRole(r)||r==="chief";}
+// Counseling is written by the Program Director and the deputy only (database rule since 20 Dec 2026).
+function counselCanEdit(){const r=STATE.user?.role;return r==="pd"||r==="deputy_pd";}
 function isPD(){return isPdRole(STATE.user?.role);}
 function isConsultant(){return STATE.user?.role==="consultant";}
 function isResident(){return STATE.user?.role==="resident";}
@@ -12180,7 +12182,7 @@ function renderCounselRecordsList(res,records,u){
       const isRecipient=!!(u.profileId&&rec.recipient_profile_id===u.profileId);
       const expanded=STATE.counselExpandId===rec.id;
       return el("div",{st:{borderBottom:"1px solid #f0ece6"}},
-        STATE.counselEditId===rec.id&&canEdit()&&!locked
+        STATE.counselEditId===rec.id&&counselCanEdit()&&!locked
           ?el("div",{st:{padding:"12px 0"}},renderCounselForm(res.id,rec))
           :el("div",null,
             el("div",{st:{display:"flex",alignItems:"flex-start",gap:"8px",padding:"13px 0",cursor:"pointer"},onClick:()=>set({counselExpandId:expanded?null:rec.id,counselEditId:null})},
@@ -12200,8 +12202,8 @@ function renderCounselRecordsList(res,records,u){
                   ?" Countersigned by "+profileName(rec.acknowledged_by)+" on "+fmtDate((rec.acknowledged_at||"").slice(0,10))
                   :"Pending countersignature from "+profileName(rec.recipient_profile_id),
                 el("span",{st:{flex:"1"}}),
-                canEdit()&&!locked?el("button",{cls:"sbtn ghost",st:{fontSize:".75rem",padding:"3px 8px"},onClick:e=>{e.stopPropagation();set({counselEditId:rec.id,counselExpandId:null,counselShowForm:false});}},"Edit"):null,
-                canEdit()?el("button",{cls:"sbtn danger",st:{fontSize:".72rem",padding:"3px 7px"},onClick:async e=>{
+                counselCanEdit()&&!locked?el("button",{cls:"sbtn ghost",st:{fontSize:".75rem",padding:"3px 8px"},onClick:e=>{e.stopPropagation();set({counselEditId:rec.id,counselExpandId:null,counselShowForm:false});}},"Edit"):null,
+                counselCanEdit()?el("button",{cls:"sbtn danger",st:{fontSize:".72rem",padding:"3px 7px"},onClick:async e=>{
                   e.stopPropagation();
                   showConfirm("Delete this counseling record? This cannot be undone.",async()=>{
                     await sb.from("counseling").delete().eq("id",rec.id);
@@ -12237,13 +12239,13 @@ function renderCounselingDrawer(){
         el("div",{st:{fontWeight:"700",fontSize:"1rem",color:"#1F1A12"}},dname(res.name)),
         el("div",{st:{fontSize:".76rem",color:"rgba(31,26,18,.35)",marginTop:"2px"}},res.level+(FULL_ROTA[res.id]&&FULL_ROTA[res.id][CURRENT_PERIOD]?" · "+FULL_ROTA[res.id][CURRENT_PERIOD]:""))
       ),
-      canEdit()?el("button",{cls:"sbtn primary",st:{flexShrink:"0",fontSize:".78rem"},onClick:()=>set({counselShowForm:!STATE.counselShowForm,counselEditId:null,counselExpandId:null})},STATE.counselShowForm?"Cancel":"+ Add Record"):null,
+      counselCanEdit()?el("button",{cls:"sbtn primary",st:{flexShrink:"0",fontSize:".78rem"},onClick:()=>set({counselShowForm:!STATE.counselShowForm,counselEditId:null,counselExpandId:null})},STATE.counselShowForm?"Cancel":"+ Add Record"):null,
       el("button",{st:{background:"none",border:"none",fontSize:"1.2rem",color:"rgba(31,26,18,.35)",cursor:"pointer",padding:"2px 6px",lineHeight:"1",flexShrink:"0"},onClick:()=>set({counselDrawerRes:null,counselShowForm:false,counselEditId:null,counselExpandId:null})},"")
     ),
     cnt!==null?el("div",{st:{margin:"10px 18px 0",padding:"7px 12px",borderRadius:"8px",fontSize:".8rem",fontWeight:"600",background:alertBg,color:alertColor}},
       cnt===0?" No counseling records — all clear.":cnt===1?"1 counseling record — monitoring required.":" "+cnt+" counseling records — SCFHS threshold reached." ):null,
     el("div",{st:{flex:"1",overflowY:"auto",padding:"0 18px 24px"}},
-      STATE.counselShowForm&&canEdit()?el("div",{st:{paddingTop:"14px"}},renderCounselForm(res.id,null)):null,
+      STATE.counselShowForm&&counselCanEdit()?el("div",{st:{paddingTop:"14px"}},renderCounselForm(res.id,null)):null,
       renderCounselRecordsList(res,records,u)
     )
   );
@@ -12251,8 +12253,8 @@ function renderCounselingDrawer(){
 
 function renderCounseling(){
   const u=STATE.user;
-  // ── Resident view: own records only ──────────────────────────────────────
-  if(u?.role==="resident"){
+  // ── Resident view: own records only (a chief resident is a resident here) ─
+  if(u?.role==="resident"||u?.role==="chief"){
     const res=resById(u.rid);
     if(!res)return el("div",{cls:"content"},el("button",{cls:"back-btn",onClick:()=>set({mod:null})},"Back"),el("p",null,"No resident record found."));
     if(COUNSEL_CACHE[res.id]===undefined){COUNSEL_CACHE[res.id]=null;loadCounsel(res.id);}
@@ -13932,16 +13934,16 @@ function renderProfileCounsel(res){
   return el("div",{cls:"card"},
     el("div",{cls:"flex-gap",st:{marginBottom:"12px"}},
       el("span",{cls:"card-title",st:{margin:"0"}},"Counseling — "+res.name),
-      el("button",{cls:"sbtn primary",onClick:()=>set({counselShowForm:!STATE.counselShowForm,counselEditId:null})},STATE.counselShowForm?"Cancel":"+ Add")
+      counselCanEdit()?el("button",{cls:"sbtn primary",onClick:()=>set({counselShowForm:!STATE.counselShowForm,counselEditId:null})},STATE.counselShowForm?"Cancel":"+ Add"):null
     ),
-    STATE.counselShowForm?renderCounselForm(res.id,null):null,
+    STATE.counselShowForm&&counselCanEdit()?renderCounselForm(res.id,null):null,
     !Array.isArray(records)?el("p",{cls:"sh"},"Loading…"):
     records.length===0?el("p",{cls:"sh"},"No records"):
     el("div",null,
       ...records.map(rec=>{
         const locked=!!rec.acknowledged_at;
         return el("div",{st:{border:"1px solid #e2e8f0",borderRadius:"10px",padding:"12px",marginBottom:"8px"}},
-          STATE.counselEditId===rec.id&&!locked?renderCounselForm(res.id,rec):
+          STATE.counselEditId===rec.id&&!locked&&counselCanEdit()?renderCounselForm(res.id,rec):
           el("div",null,
             el("div",{cls:"flex-gap",st:{marginBottom:"6px"}},
               el("div",{st:{flex:"1"}},
@@ -13949,13 +13951,13 @@ function renderProfileCounsel(res){
                 el("div",{cls:"sub"},fmtDate(rec.date)+" · "+profileName(rec.issued_by))
               ),
               locked?el("span",{cls:"bdg",st:{background:"#dcfce7",color:"#166534"}},"Countersigned"):el("span",{cls:"bdg",st:{background:"#fef9c3",color:"#854d0e"}},"Pending"),
-              !locked?el("button",{cls:"sbtn ghost",st:{fontSize:".75rem",padding:"3px 8px"},onClick:()=>set({counselEditId:rec.id,counselShowForm:false})},"Edit"):null,
-              el("button",{cls:"sbtn danger",st:{fontSize:".75rem",padding:"3px 8px"},onClick:async()=>{
+              !locked&&counselCanEdit()?el("button",{cls:"sbtn ghost",st:{fontSize:".75rem",padding:"3px 8px"},onClick:()=>set({counselEditId:rec.id,counselShowForm:false})},"Edit"):null,
+              counselCanEdit()?el("button",{cls:"sbtn danger",st:{fontSize:".75rem",padding:"3px 8px"},onClick:async()=>{
                 showConfirm("Delete this counseling record? This cannot be undone.",async()=>{
                   await sb.from("counseling").delete().eq("id",rec.id);
                   loadCounsel(res.id);
                 },"Delete","danger");
-              }},"Del")
+              }},"Del"):null
             ),
             el("p",{st:{fontSize:".82rem",color:"#475569"}},rec.details),
             el("p",{cls:"sh",st:{marginTop:"4px"}},
