@@ -4559,18 +4559,21 @@ function oncallClearSpotlight(){
   const dockBody=document.getElementById("oc-dock-body");
   if(dockBody)dockBody.innerHTML=OC_DOCK_EMPTY;
 }
+// Names and notes shown in the hover card are stored text (a rotator's name is typed freely into
+// the schedule). They go in as text, never as markup.
+function ocEsc(s){return String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 function oncallSpotlight(blk,targetDate,rid,rname,blockStart,blockEnd,anchorEl){
   oncallClearSpotlight();
   const{dates,lines,conflictDates}=oncallConflictPreview(blk,targetDate,rid,rname,blockStart,blockEnd);
   dates.forEach(ds=>{
-    const sel=rid?'[data-oc-rid="'+rid+'"][data-oc-date="'+ds+'"]':'[data-oc-rname="'+rname+'"][data-oc-date="'+ds+'"]';
+    const sel=rid?'[data-oc-rid="'+rid+'"][data-oc-date="'+ds+'"]':'[data-oc-rname="'+CSS.escape(rname||"")+'"][data-oc-date="'+ds+'"]';
     document.querySelectorAll(sel).forEach(el=>{
       el.classList.add("oc-spotlight");
       if(conflictDates.has(ds))el.classList.add("oc-conflict");
     });
   });
   const label=rid?dname(anyResById(rid)?.name||""):rname;
-  let html="<div class='oc-dp-name'>"+label+" \u2014 "+dates.length+" on-call day"+(dates.length===1?"":"s")+" this block</div>";
+  let html="<div class='oc-dp-name'>"+ocEsc(label)+" \u2014 "+dates.length+" on-call day"+(dates.length===1?"":"s")+" this block</div>";
   const c=oncallDayCounts(blk,rid,rname);
   html+="<div class='oc-dp-line' style='color:rgba(254,251,243,.78);margin-bottom:4px;'>"+c.block.wd+" weekday \u00b7 "+c.block.we+" weekend"+(c.block.ctu?" \u00b7 "+c.block.ctu+" CTU daycover":"")+"</div>";
   if(rid){
@@ -4582,10 +4585,10 @@ function oncallSpotlight(blk,targetDate,rid,rname,blockStart,blockEnd,anchorEl){
       const ref=ocRewardRef(blk,ocAY()),rec=mmBlockRecord(rid,ref.blk,ref.ay);
       if(rec)html+="<div class='oc-dp-line"+(rec.full?" oc-dp-less":"")+"' style='"+(rec.full?"":"color:rgba(254,251,243,.78);")+"margin-bottom:4px;'>Morning Meeting Blk "+ref.blk+": "+mmRecordLabel(rec)+(rec.full&&rec.done?" \u2014 full":"")+"</div>";
       const ro=ocRotationOf(rid,blk);
-      if(ro.status!=="none")html+="<div class='oc-dp-line"+(ro.status==="in"?"":" oc-dp-warn")+"' style='"+(ro.status==="in"?"color:rgba(254,251,243,.78);":"")+"margin-bottom:4px;'>Rotation: "+ro.rots.join(" / ")+(ro.status==="own"?" \u2014 own on-call, out of the pool":ro.status==="away"?" \u2014 away this block":ocRotNote(ro)?" ("+ocRotNote(ro)+")":"")+"</div>";
+      if(ro.status!=="none")html+="<div class='oc-dp-line"+(ro.status==="in"?"":" oc-dp-warn")+"' style='"+(ro.status==="in"?"color:rgba(254,251,243,.78);":"")+"margin-bottom:4px;'>Rotation: "+ocEsc(ro.rots.join(" / "))+(ro.status==="own"?" \u2014 own on-call, out of the pool":ro.status==="away"?" \u2014 away this block":ocRotNote(ro)?" ("+ocEsc(ocRotNote(ro))+")":"")+"</div>";
     }
   }
-  lines.forEach(l=>{html+="<div class='oc-dp-line "+(l.type==="leave"?"oc-dp-leave":"oc-dp-warn")+"'>"+(l.type==="leave"?"\uD83C\uDF34 ":"\u26A0 ")+l.text+"</div>";});
+  lines.forEach(l=>{html+="<div class='oc-dp-line "+(l.type==="leave"?"oc-dp-leave":"oc-dp-warn")+"'>"+(l.type==="leave"?"\uD83C\uDF34 ":"\u26A0 ")+ocEsc(l.text)+"</div>";});
   if(!lines.length)html+="<div class='oc-dp-line' style='color:rgba(254,251,243,.55);'>No conflicts detected</div>";
   const fsOpen=document.getElementById("oc-fullscreen")?.classList.contains("open");
   const dockBody=document.getElementById("oc-dock-body");
