@@ -2111,20 +2111,34 @@ async function loadQuizzes(){
   QUIZZES=(qdata||[]).map(q=>({id:q.id,title:q.title,date:q.date,block:q.block_number,max:q.max_score,published:q.published,assigned_mentor_id:q.assigned_mentor_id,sc:scByQuiz[q.id]||{},late:lateByQuiz[q.id]||{}}));
 }
 let LEAVE_DATA={};
+// Leave written in the rota, one entry per block. Rebuilt from scratch each time the rota is
+// read, so an entry never outlives the block it came from.
+// A half-block leave is stored in two ways and both are read: the older rows carry
+// leave_weeks on the block's single row (ROTA_LEAVE_META); since AY 2026-27 the leave is its
+// own segment of the block, in either half (ROTA_SEGS), and used to be missed or counted as 28 days.
 function buildLeaveData(){
+  const isLv=x=>!!x&&(x.includes("Annual Leave")||x.includes("Maternity Leave"));
   RESIDENTS.forEach(r=>{
     if(!LEAVE_DATA[r.id])LEAVE_DATA[r.id]={rota:[],manual:[],absences:[]};
-    const rota=LEAVE_DATA[r.id].rota;
-    const existing_periods=rota.map(x=>x.period);
+    const rota=LEAVE_DATA[r.id].rota=[];
     for(let p=1;p<=13;p++){
       const rot=(FULL_ROTA[r.id]||{})[String(p)]||"";
       const meta=(ROTA_LEAVE_META[r.id]||{})[String(p)];
-      if((rot.includes("Annual Leave")||rot.includes("Maternity Leave"))&&!existing_periods.includes(p)){
-        rota.push({period:p,label:blockLabel(p,CURRENT_ACADEMIC_YEAR),rot});
-      }else if(meta&&!existing_periods.includes(p)){
+      const segs=((ROTA_SEGS[r.id]||{})[String(p)])||[];
+      const lv=segs.filter(x=>isLv(x.rot));
+      const lvWeeks=lv.reduce((a,x)=>a+(x.weeks||4),0);
+      const label=blockLabel(p,CURRENT_ACADEMIC_YEAR);
+      if(lv.length&&lvWeeks<4){
+        const other=segs.filter(x=>!isLv(x.rot)).map(x=>x.rot).join(" / ");
+        const position=(lv[0].weekStart||1)<=1?"start":"end";
+        const kindLabel=lv[0].rot.includes("Maternity")?"Maternity Leave":"Annual Leave";
+        rota.push({period:p,label,rot:lvWeeks+"wk"+(lvWeeks===1?"":"s")+" "+kindLabel+" ("+position+")"+(other?" + "+other:""),partial:true,weeks:lvWeeks,position});
+      }else if(isLv(rot)||lv.length){
+        rota.push({period:p,label,rot:isLv(rot)?rot:lv[0].rot});
+      }else if(meta){
         // Split-block case: 2wks Annual/Maternity Leave + the rest of the block on `rot`.
         const kindLabel=meta.kind==="maternity"?"Maternity Leave":"Annual Leave";
-        rota.push({period:p,label:blockLabel(p,CURRENT_ACADEMIC_YEAR),rot:meta.weeks+"wks "+kindLabel+" ("+meta.position+") + "+rot,partial:true,weeks:meta.weeks,position:meta.position});
+        rota.push({period:p,label,rot:meta.weeks+"wks "+kindLabel+" ("+meta.position+") + "+rot,partial:true,weeks:meta.weeks,position:meta.position});
       }
     }
   });
@@ -3222,8 +3236,15 @@ async function loadLeaveRecords(){
   const{data,error}=await fetchAllRows(()=>sb.from("leave_records").select("*").order("created_at",{ascending:false}).order("id",{ascending:false}));
   RESIDENTS.forEach(r=>{if(!LEAVE_DATA[r.id])LEAVE_DATA[r.id]={rota:[],manual:[],absences:[],requests:[]};});
   Object.values(LEAVE_DATA).forEach(ld=>{ld.manual=[];ld.absences=[];ld.requests=[];});
+  // Approved leave and absences count against the year they were taken in. Without this every
+  // earlier year's days were added to the current year's "used" (seen 21 Dec 2026: last year's
+  // 28 days left every resident with 0 remaining). Requests are not dated work and stay.
+  const ay0=blockStartDate(1,CURRENT_ACADEMIC_YEAR),ay1=blockStartDate(1,CURRENT_ACADEMIC_YEAR+1);
+  const lo=ay0?toLocalYMD(ay0):null,hi=ay1?toLocalYMD(ay1):null;
+  const inYear=row=>!row.from_date||((!lo||row.from_date>=lo)&&(!hi||row.from_date<hi));
   (error?[]:(data||[])).forEach(row=>{
     if(!LEAVE_DATA[row.resident_id])LEAVE_DATA[row.resident_id]={rota:[],manual:[],absences:[],requests:[]};
+    if((row.type==="manual"||row.type==="unapproved_absence")&&!inYear(row))return;
     if(row.type==="manual"){
       LEAVE_DATA[row.resident_id].manual.push({id:row.id,from:row.from_date,to:row.to_date,days:row.days,comment:row.comment,approved:row.approved});
     }else if(row.type==="unapproved_absence"){
@@ -12007,7 +12028,7 @@ function renderLeaveDetail(rid,onBack){
           el("span",{cls:"bdg",st:{background:"#fefce8",color:"#854d0e"}},"B"+l.period),
           el("div",{st:{flex:"1"}},
             el("div",{cls:"name",st:{fontSize:".84rem"}},l.rot),
-            el("div",{cls:"sub"},l.label+(l.partial?" · "+(l.position==="end"?"Wk 1-2: Rotation, Wk 3-4: AL":"Wk 1-2: AL, Wk 3-4: Rotation"):""))
+            el("div",{cls:"sub"},l.label+(l.partial?" · "+(l.position==="end"?"Wk 1-"+(4-l.weeks)+": Rotation, Wk "+(5-l.weeks)+"-4: AL":"Wk 1-"+l.weeks+": AL, Wk "+(l.weeks+1)+"-4: Rotation"):""))
           ),
           el("span",{cls:"bdg",st:{background:"#FEFBF3",color:"#475569"}},l.partial?l.weeks+"wk":"28d"),
           isApproved
