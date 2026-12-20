@@ -100,6 +100,24 @@ th{background:#F6EFE2;color:rgba(31,26,18,.4);font-weight:700;padding:10px 14px;
 td{padding:10px 14px;border-bottom:1px solid rgba(31,26,18,.06);vertical-align:middle;}
 tr:hover td{background:rgba(201,106,74,.04);}
 .sticky-col{position:sticky;left:0;background:#FEFBF3;z-index:2;border-right:1px solid rgba(31,26,18,.08);}
+/* Full Rota Table (PD's choice, 21 Dec 2026): the whole year on one screen. Every row one
+   height, every block column one width, names on one line. Below 1040px it scrolls sideways. */
+.rota-full table{table-layout:fixed;min-width:1040px;}
+.rota-full thead th:first-child{width:216px;}
+.rota-full thead th:not(:first-child){padding:8px 2px;letter-spacing:.02em;}
+.rota-full thead th:not(:first-child) div+div{font-size:.58rem!important;letter-spacing:0;}
+.rota-full tbody td{height:56px;padding-top:4px;padding-bottom:4px;}
+.rota-full tbody td:not(.sticky-col):not(.lvl-hdr-cell){padding-left:2px;padding-right:2px;}
+.rota-full tbody td.lvl-hdr-cell{height:auto;}
+.rota-full .sticky-col{overflow:hidden;white-space:nowrap;padding-left:10px;padding-right:8px;}
+.rota-full .sticky-col .flex-gap{flex-wrap:nowrap;}
+.rota-full .sticky-col .flex-gap>div:last-child{min-width:0;}
+.rota-full .sticky-col .name{overflow:hidden;text-overflow:ellipsis;font-size:.8rem!important;}
+.rota-full .sticky-col .flex-gap{gap:8px;}
+.rota-full .rot-badge{font-size:.68rem;padding:2px 6px;}
+.rota-full .rf-line{display:flex;align-items:center;justify-content:center;gap:2px;}
+.rota-full .rf-line .rot-badge{padding:2px 3px;font-size:.66rem;}
+.rota-full .rf-wk{font-size:.58rem;font-weight:700;color:#5C5345;white-space:nowrap;}
 tr:hover .sticky-col{background:#fdf9f5;}
 /* SCFHS table pins Rotation/SCFHS/Floor as one group. Auto table layout hands slack
    columns extra width, so the offsets are measured by syncScfhsCols() rather than
@@ -1742,7 +1760,16 @@ function rotaBlockEarlyOnly(p){
   if(Object.keys(live).some(rid=>(live[rid]||{})[k]))return false;
   return Object.keys(e).some(rid=>(e[rid][k]||[]).length);
 }
-const EARLY_TAG_ST={fontSize:".56rem",fontWeight:"700",letterSpacing:".08em",color:"#7a5a10"};
+// How a released entry is drawn (PD's choice, 21 Dec 2026): the same chip as a published one,
+// as a dashed outline with no fill, and one explaining line beside the table. The word
+// "Early" under every cell made the Full Table noisy and its rows uneven.
+const EARLY_TIP="Released early: the block is not published yet and this may still change.";
+function earlyChipSt(rot,tight){const c=rotColor(rot);return{background:"transparent",color:c.tx,border:"1.5px dashed "+c.tx,padding:tight?"1px 5px":"2px 8px"};}
+function earlyLegend(st){
+  return el("div",{st:{display:"flex",alignItems:"center",gap:"8px",fontSize:".78rem",color:"#5C5345",...(st||{})}},
+    el("span",{cls:"rot-badge",st:{...earlyChipSt("Annual Leave"),fontSize:".7rem"}},ROT_ABBR["Annual Leave"]||"Leave"),
+    EARLY_TIP);
+}
 // What the plan holds, per rotation type, in the blocks that are not published yet.
 function rbEarlyPlanRows(){
   const rows=[];
@@ -6787,7 +6814,7 @@ function renderRota(){
     "You are looking at "+ayLabel(CURRENT_ACADEMIC_YEAR+1)+". Only the blocks that have been published are shown, and nothing can be changed from this page."):null;
   if(isResident){
     const resTab=STATE.rotaResTab||"my";
-    return el("div",{cls:"content"},
+    return el("div",{cls:"content",st:resTab==="full"?{maxWidth:"none"}:{}},
       el("div",{st:{display:"flex",alignItems:"flex-start",justifyContent:"space-between",gap:"16px",marginBottom:"28px"}},
         el("div",null,
           el("div",{st:{fontSize:".68rem",fontWeight:"700",letterSpacing:".1em",textTransform:"uppercase",color:"#c96a4a",marginBottom:"8px"}},"Rotation Schedule"),
@@ -6803,7 +6830,8 @@ function renderRota(){
       renderResidentOwnRota(u.rid)
     );
   }
-  return el("div",{cls:"content",st:onBuilder?{maxWidth:"none"}:{}},
+  const onFullTable=!onBuilder&&STATE.rotaTab!=="block"&&STATE.rotaTab!=="timeline";
+  return el("div",{cls:"content",st:(onBuilder||onFullTable)?{maxWidth:"none"}:{}},
     el("div",{st:{display:"flex",alignItems:"flex-start",justifyContent:"space-between",gap:"16px",marginBottom:"28px"}},
       el("div",null,
         el("div",{st:{fontSize:".68rem",fontWeight:"700",letterSpacing:".1em",textTransform:"uppercase",color:"#c96a4a",marginBottom:"8px"}},"Rotation Schedule"),
@@ -6842,17 +6870,16 @@ function rotaStripCell(res,n){
   const info=open?rotCellInfo(res.id,n):{rot:"",lines:null};
   const rot=(info.lines?info.lines[0].rot:info.rot)||"—";
   const wkNote=t=>el("div",{st:{fontSize:".6rem",fontWeight:"700",color:"#5C5345",marginTop:"1px"}},t);
-  // Released early: shown like any rotation, with the word Early under it (PD's choice, 21 Dec 2026).
+  // Released early: the same cell as a dashed outline with no fill (PD's choice, 21 Dec 2026).
   const early=(open&&info.early)?earlySegs(rotaAY(),res.id,n):null;
   if(early)return el("div",{
-    st:{...rotStyle(early[0].rot),borderRadius:"8px",padding:"8px 10px",minWidth:"70px",textAlign:"center",
-      border:rotaIsCur(n)?"2px solid #f59e0b":"2px solid transparent",cursor:"default"},
-    title:early.map(s=>s.rot+(earlyWk(s)?" ("+earlyWk(s)+")":"")).join(" + ")+". Released early: it may still change until Block "+n+" is published."},
+    st:{background:"transparent",borderRadius:"8px",padding:"8px 10px",minWidth:"70px",textAlign:"center",
+      border:"1.5px dashed "+rotColor(early[0].rot).tx,cursor:"default"},
+    title:early.map(s=>s.rot+(earlyWk(s)?" ("+earlyWk(s)+")":"")).join(" + ")+". "+EARLY_TIP},
     el("div",{st:{fontSize:".7rem",fontWeight:"700",color:"#94a3b8"}},"B"+n),
     ...early.flatMap((s,i)=>[
       el("div",{st:{fontSize:".78rem",fontWeight:"700",marginTop:i?"5px":"4px",color:rotColor(s.rot).tx}},ROT_ABBR[s.rot]||s.rot),
-      earlyWk(s)?wkNote(earlyWk(s)):null]),
-    el("div",{st:{fontSize:".56rem",fontWeight:"700",letterSpacing:".08em",color:"#7a5a10",marginTop:"4px"}},"EARLY"));
+      earlyWk(s)?wkNote(earlyWk(s)):null]));
   return el("div",{
     st:{...rotStyle(rot),borderRadius:"8px",padding:"8px 10px",minWidth:"70px",textAlign:"center",
       border:rotaIsCur(n)?"2px solid #f59e0b":"2px solid transparent",cursor:"default",opacity:open?"1":".45"},
@@ -7079,8 +7106,7 @@ function renderResidentOwnRota(rid){
         ...rotaPeriods(rotaAY()).map((lbl,i)=>rotaStripCell(res,i+1))
       )
     ),
-    earlyAny(rotaAY(),res.id)?el("div",{st:{fontSize:".78rem",color:"#5C5345",padding:"10px 2px 0"}},
-      "Entries marked Early are in blocks that are not published yet. They are shown ahead of time and may still change."):null
+    earlyAny(rotaAY(),res.id)?earlyLegend({padding:"10px 2px 0"}):null
   );
 }
 function renderRotaTable(resOverride){
@@ -7104,7 +7130,8 @@ function renderRotaTable(resOverride){
         STATE.rotaEdit&&rotaCanEdit()?el("button",{cls:"sbtn success",onClick:saveTableEdit},"Save Changes"):null
       )
     ),
-    el("div",{cls:"tbl-wrap"},
+    (!STATE.rotaEdit&&vr.some(r=>earlyAny(rotaAY(),r.id)))?earlyLegend({margin:"0 2px 10px"}):null,
+    el("div",{cls:"tbl-wrap"+(STATE.rotaEdit&&rotaCanEdit()?"":" rota-full")},
       el("table",null,
         el("thead",null,
           el("tr",null,
@@ -7121,9 +7148,11 @@ function renderRotaTable(resOverride){
             const lvRes=lv===OUT_GROUP?vr.filter(r=>r.outside):vr.filter(r=>r.level===lv&&!r.outside);
             if(!lvRes.length)return[];
             return[
-              el("tr",null,el("td",{colspan:"14",cls:"lvl-hdr-cell",st:{fontWeight:"700",fontSize:".75rem",color:"#94a3b8",letterSpacing:".05em",textTransform:"uppercase",padding:"8px 10px"}},lv+" — "+lvRes.length+" residents")),
+              el("tr",null,el("td",{colspan:"14",cls:"lvl-hdr-cell",st:{fontWeight:"700",fontSize:".75rem",color:"#94a3b8",letterSpacing:".05em",textTransform:"uppercase",padding:"8px 10px"}},
+                // Stays in view when the table is scrolled sideways; the band used to go blank.
+                el("span",{st:{position:"sticky",left:"10px",display:"inline-block"}},lv+" — "+lvRes.length+" residents"))),
               ...lvRes.map(r=>{const isSelf=STATE.user?.rid&&r.id===STATE.user.rid;return el("tr",{st:{background:isSelf?"#fffbeb":""}},
-                el("td",{cls:"sticky-col",st:{background:isSelf?"#fffbeb":"",borderLeft:isSelf?"3px solid #f59e0b":""}},
+                el("td",{cls:"sticky-col",title:r.name,st:{background:isSelf?"#fffbeb":"",borderLeft:isSelf?"3px solid #f59e0b":""}},
                   el("div",{cls:"flex-gap"},
                     avEl(r),
                     el("div",null,
@@ -7158,16 +7187,18 @@ function renderRotaTable(resOverride){
                     return el("td",{st:{background:rotaIsCur(p)?"#fffbeb":"",verticalAlign:"top",paddingTop:"6px"}},wrap);
                   }
                   if(info.lines)return el("td",{st:{background:rotaIsCur(p)?"#fffbeb":"",textAlign:"center",verticalAlign:"middle"}},
-                    el("div",{st:{display:"flex",flexDirection:"column",alignItems:"center",gap:"3px"}},
-                      ...info.lines.flatMap(l=>[
-                        el("span",{cls:"rot-badge",st:rotStyle(l.rot)},ROT_ABBR[l.rot]||l.rot),
-                        el("span",{st:{fontSize:".6rem",fontWeight:"700",color:"#5C5345"}},l.wk)]),
-                      info.early?el("span",{st:EARLY_TAG_ST,title:"Released early: may still change until this block is published"},"EARLY"):null));
+                    // Two parts: one short line each, weeks beside the rotation. One part alone
+                    // (a released half-block): weeks under it. Either way the row keeps its height.
+                    el("div",{st:{display:"flex",flexDirection:"column",alignItems:"center",gap:info.lines.length>1?"4px":"2px"},
+                        title:info.lines.map(l=>l.rot+" ("+l.wk+")").join(" + ")+(info.early?". "+EARLY_TIP:"")},
+                      ...info.lines.flatMap(l=>{
+                        const chip=el("span",{cls:"rot-badge",st:info.early?earlyChipSt(l.rot,true):rotStyle(l.rot)},ROT_ABBR[l.rot]||l.rot);
+                        const wk=el("span",{cls:"rf-wk"},l.wk.replace("Wk ","w"));
+                        return info.lines.length>1?[el("div",{cls:"rf-line"},chip,wk)]:[chip,wk];})));
                   return el("td",{st:{background:rotaIsCur(p)?"#fffbeb":"",textAlign:"center",verticalAlign:"middle"}},
                     rot?el("div",{st:{display:"flex",flexDirection:"column",alignItems:"center",gap:"2px"}},
-                      el("span",{cls:"rot-badge",st:rotStyle(rot)},ROT_ABBR[rot]||rot),
-                      info.split?el("span",{st:{fontSize:".6rem",fontWeight:"700",color:"#c2410c",background:"#fff7ed",borderRadius:"3px",padding:"1px 5px",border:"1px solid #fed7aa"}},info.splitLabel):null,
-                      info.early?el("span",{st:EARLY_TAG_ST,title:"Released early: may still change until this block is published"},"EARLY"):null
+                      el("span",{cls:"rot-badge",st:info.early?earlyChipSt(rot,true):rotStyle(rot),title:info.early?EARLY_TIP:rot},ROT_ABBR[rot]||rot),
+                      info.split?el("span",{st:{fontSize:".6rem",fontWeight:"700",color:"#c2410c",background:"#fff7ed",borderRadius:"3px",padding:"1px 5px",border:"1px solid #fed7aa"}},info.splitLabel):null
                     ):el("span",{cls:"sh"},"—")
                   );
                 })
