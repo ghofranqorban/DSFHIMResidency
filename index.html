@@ -5296,6 +5296,9 @@ function noteTypeInfo(t){
 function getAccess(cid){return RESIDENTS.filter(r=>MENTORS[r.id]===cid).map(r=>r.id);}
 function isPdRole(r){return r==="pd"||r==="deputy_pd"||r==="dio"||r==="ceo";}
 function effectiveRole(r){return (r==="dio"||r==="ceo")?"pd":r;}
+// A module may name roles it never opens for, whatever the Control Centre ticks say. The DIO and
+// CEO follow the PD everywhere else, but the database gives them no counseling rows.
+function modOk(m,u){return m.roles.includes(effectiveRole(u.role))&&!(m.deny||[]).includes(u.role);}
 const ROLE_LABELS={pd:"Program Director",deputy_pd:"Deputy PD",chief:"Chief Resident",consultant:"Consultant",resident:"Resident",dio:"DIO",ceo:"CEO"};
 function visRes(){
   const u=STATE.user;
@@ -5311,6 +5314,10 @@ function visRes(){
 function canEdit(){const r=STATE.user?.role;return isPdRole(r)||r==="chief";}
 // Counseling is written by the Program Director and the deputy only (database rule since 20 Dec 2026).
 function counselCanEdit(){const r=STATE.user?.role;return r==="pd"||r==="deputy_pd";}
+// Only the PD and the deputy can read counseling across the roster (database rule). For every other
+// role a roster-wide count would come back empty and read as "no records", so the Overview and the
+// resident profile show no counseling card, column, flag or tab unless this is true.
+function counselSeesAll(){const r=STATE.user?.role;return r==="pd"||r==="deputy_pd";}
 function isPD(){return isPdRole(STATE.user?.role);}
 function isConsultant(){return STATE.user?.role==="consultant";}
 function isResident(){return STATE.user?.role==="resident";}
@@ -6196,7 +6203,7 @@ let MODS=[
   {id:"kpi",label:"KPI Dashboard",icon:"",desc:"Performance indicators & scores",color:"#2a7a4a",roles:["pd","chief","consultant","resident"]},
   {id:"quiz",label:"Quiz Marks",icon:"",desc:"Assessment marks & grading",color:"#c96a4a",roles:["pd","chief","consultant","resident"]},
   {id:"leave",label:"Annual Leave",icon:"",desc:"Leave requests, balances & records",color:"#0e78ba",roles:["pd","chief","resident"]},
-  {id:"counseling",label:"Counseling",icon:"",desc:"Formal counseling & acknowledgement",color:"#b52040",roles:["pd","chief","consultant","resident"]},
+  {id:"counseling",label:"Counseling",icon:"",desc:"Formal counseling & acknowledgement",color:"#b52040",roles:["pd","deputy_pd","chief","consultant","resident"],deny:["dio","ceo"]},
   {id:"mentornotes",label:"Mentor Notes",icon:"",desc:"Private observations for mentors",color:"#4a5e7a",roles:["pd","chief","consultant","resident"]},
   {id:"admin",label:"PD Admin Panel",icon:"",desc:"Accounts, privileges & settings",color:"#2e3a4e",roles:["pd","deputy_pd"]},
   {id:"overview",label:"Overview Dashboard",icon:"",desc:"Bird's-eye view of all residents' performance",color:"#c96a4a",roles:["pd","deputy_pd","chief"]},
@@ -6353,7 +6360,7 @@ function renderBroadcastModal(){
 }
 function renderSidebar(){
   const u=STATE.user;
-  const avail=MODS.filter(m=>m.roles.includes(effectiveRole(u.role)));
+  const avail=MODS.filter(m=>modOk(m,u));
   const initials=(u.name||"").split(" ").map(w=>w[0]||"").slice(0,2).join("").toUpperCase();
   const roleBg={pd:"#c96a4a",deputy_pd:"#c96a4a",dio:"#c96a4a",chief:"#c9913a",consultant:"#7a5a3a",resident:"#4a6a8a"}[u.role]||"#c96a4a";
   return el("aside",{cls:"sidebar"+(STATE.showMobileNav?" mob-open":"")},
@@ -6548,7 +6555,7 @@ function getMyDuties(){
 }
 function renderModGrid(){
   const u=STATE.user;
-  const avail=MODS.filter(m=>m.roles.includes(effectiveRole(u.role)));
+  const avail=MODS.filter(m=>modOk(m,u));
   const myDuties=getMyDuties();
   const today=new Date();
   const hour=today.getHours();
@@ -12851,7 +12858,7 @@ function renderPDOverview(){
   const sortBy=STATE.ovSort||"name";
 
   // ── Lazy-load all counseling in one shot if not yet done ──────────────────
-  const anyUnloaded=RESIDENTS.some(r=>COUNSEL_CACHE[r.id]===undefined);
+  const anyUnloaded=counselSeesAll()&&RESIDENTS.some(r=>COUNSEL_CACHE[r.id]===undefined);
   if(anyUnloaded){
     RESIDENTS.forEach(r=>{if(COUNSEL_CACHE[r.id]===undefined)COUNSEL_CACHE[r.id]=null;});
     sb.from("counseling").select("*").order("date",{ascending:false}).then(({data})=>{
@@ -12898,11 +12905,11 @@ function renderPDOverview(){
     );
   }
 
-  const summary=el("div",{st:{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:"12px",marginBottom:"24px"}},
+  const summary=el("div",{st:{display:"grid",gridTemplateColumns:"repeat("+(counselSeesAll()?4:3)+",1fr)",gap:"12px",marginBottom:"24px"}},
     statCard("","Total Residents",total,"#c96a4a"),
     statCard("","Standards met",shareAll==null?"\u2014":shareAll+"%",shareAll==null?"#9ca3af":kpiColor(shareAll),shareAll==null?"CanMEDS record still loading":metAll+" of "+appAll+" applicable CanMEDS standards"),
     statCard("","At Risk",atRiskCount,"#dc2626","Standards met or attendance < "+SCORING.atRisk+"%"),
-    statCard("","With Counseling",withCounsel,"#A47A28","Active records")
+    counselSeesAll()?statCard("","With Counseling",withCounsel,"#A47A28","Active records"):null
   );
 
   // ── Filters ───────────────────────────────────────────────────────────────
@@ -12945,7 +12952,7 @@ function renderPDOverview(){
     el("tr",{st:{borderBottom:"2px solid #e2e8f0"}},
       colH("Resident","name"),colH("Level","level"),colH("Standards met","kpi"),
       colH("MM Att.","mm"),colH("Academic Day","teach"),colH("Quiz","quiz"),
-      el("th",{st:{padding:"10px 12px",fontWeight:"700",fontSize:".74rem",textTransform:"uppercase",color:"rgba(31,26,18,.42)",background:"#F6EFE2"}},"Counsel"),
+      counselSeesAll()?el("th",{st:{padding:"10px 12px",fontWeight:"700",fontSize:".74rem",textTransform:"uppercase",color:"rgba(31,26,18,.42)",background:"#F6EFE2"}},"Counsel"):null,
       el("th",{st:{padding:"10px 12px",background:"#F6EFE2"}})
     )
   );
@@ -12987,7 +12994,7 @@ function renderPDOverview(){
       pctCell(row.k.mmPct),
       pctCell(row.k.tPct),
       pctCell(row.k.qAvg),
-      el("td",{st:{padding:"8px 10px",textAlign:"center",fontWeight:"700",color:cColor,fontSize:".88rem"}},cVal),
+      counselSeesAll()?el("td",{st:{padding:"8px 10px",textAlign:"center",fontWeight:"700",color:cColor,fontSize:".88rem"}},cVal):null,
       el("td",{st:{padding:"8px 10px",textAlign:"right"}},
         el("span",{cls:"sh",st:{fontSize:".76rem"}},"View →")
       )
@@ -13008,7 +13015,7 @@ function renderPDOverview(){
     })
   ):null;
 
-  const counselFlagged=rows.filter(r=>Array.isArray(COUNSEL_CACHE[r.id])&&COUNSEL_CACHE[r.id].length>=2);
+  const counselFlagged=!counselSeesAll()?[]:rows.filter(r=>Array.isArray(COUNSEL_CACHE[r.id])&&COUNSEL_CACHE[r.id].length>=2);
   const counselBox=counselFlagged.length>0?el("div",{st:{marginBottom:"16px",background:"#fef9ec",border:"1px solid #f0d98a",borderRadius:"12px",padding:"14px 18px"}},
     el("div",{st:{fontWeight:"700",fontSize:".84rem",color:"#92680a",marginBottom:"6px"}},"Counseling flags — "+counselFlagged.length+" resident"+(counselFlagged.length>1?"s":"")+" with 2 or more records"),
     el("div",{st:{display:"flex",flexWrap:"wrap",gap:"8px"}},
@@ -14025,7 +14032,7 @@ function renderRotaImportStep5(){
 function renderAdminProfile(rid){
   const res=resById(rid);
   if(!res)return el("div",null,"Not found");
-  const tabs=["info","kpi","rota","scores","mm","teaching","leave","counseling"];
+  const tabs=["info","kpi","rota","scores","mm","teaching","leave",...(counselSeesAll()?["counseling"]:[])];
   const tabLabels={info:"Info",kpi:"KPI",rota:"Rota",scores:"Scores",mm:"MM Att.",teaching:"Academic Day",leave:"Leave",counseling:"Counseling"};
   return el("div",{cls:"content"},
     el("div",{cls:"flex-gap",st:{marginBottom:"12px"}},
@@ -14047,7 +14054,7 @@ function renderAdminProfile(rid){
     STATE.adminResTab==="mm"?renderProfileMM(res):
     STATE.adminResTab==="teaching"?renderProfileTeach(res):
     STATE.adminResTab==="leave"?renderLeaveDetail(res.id,()=>set({adminResTab:"info"})):
-    renderProfileCounsel(res)
+    counselSeesAll()?renderProfileCounsel(res):renderProfileInfo(res)
   );
 }
 function renderProfileKPI(res){
@@ -22900,7 +22907,7 @@ function render(){
     content=renderModGrid();
   } else {
     const modDef=MODS.find(m=>m.id===STATE.mod);
-    if(modDef&&!modDef.roles.includes(effectiveRole(u.role))){
+    if(modDef&&!modOk(modDef,u)){
       content=el("div",{cls:"content"},el("p",{cls:"alert-red"},"Access denied."));
     } else {
       switch(STATE.mod){
