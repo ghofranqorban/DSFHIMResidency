@@ -480,6 +480,7 @@ th.ov-th{text-align:center;}
 .up-sub{background:#e3e9ea;border-color:#c6d2d5;}
 .up-wait .up-more{border-top:0;margin-top:0;padding-top:0;}
 .up button.up-row.up-wr{font-size:.9rem;font-weight:700;line-height:1.35;}
+.up .up-wait .up-more button.up-wr{padding:5px 0 0;}
 .up-k{display:flex;justify-content:space-between;gap:10px;font-size:.66rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#6a4c10;margin-bottom:5px;}
 .up-in{letter-spacing:0;text-transform:none;font-size:.72rem;font-weight:600;color:#443C2F;white-space:nowrap;}
 .up-in.soon{color:#8f1832;font-weight:700;}
@@ -6711,17 +6712,19 @@ function upIn(n){return n<0?"overdue "+(-n)+(n===-1?" day":" days"):n===0?"Today
 // Everything the portal is waiting on this person for, whatever their role. "wait" has no date: signatures,
 // answers and approvals. Dated tasks go to "due". Uses only what this account can already read.
 function upTodos(o,u,today){
+  // The DIO and CEO read the programme; approving is not their job (PD, 26 Dec 2026)
+  const appr=u.role!=="dio"&&u.role!=="ceo";
   const s=n=>n===1?"":"s",iso=x=>x?toLocalYMD(new Date(x)):null;
-  if(PENDING_COUNSEL_COUNT>0)o.wait.push({t:PENDING_COUNSEL_COUNT+" counselling record"+s(PENDING_COUNSEL_COUNT)+" to sign",p:"Counseling",go:()=>set({mod:"counseling"})});
+  if(PENDING_COUNSEL_COUNT>0)o.wait.push({t:PENDING_COUNSEL_COUNT+" counseling record"+s(PENDING_COUNSEL_COUNT)+" to sign",p:"Counseling",go:()=>set({mod:"counseling"})});
   if(ONCALL_SWAPS_OK){
     if(u.rid)ONCALL_SWAPS.filter(x=>x.partner_id===u.rid&&ocSwapState(x)==="pending").forEach(x=>
       o.wait.push({t:(x.kind==="swap"?"Swap":"Cover")+" request: "+ocSwapName(x.requester_id),s:ocSwapDayText(x.from_date)+" · accept or decline",p:"On-Call Schedule",go:()=>set({mod:"oncall",oncallTab:"mine"})}));
-    const q=isOncallEditor()?ONCALL_SWAPS.filter(x=>ocSwapState(x)==="accepted").length:0;
+    const q=appr&&isOncallEditor()?ONCALL_SWAPS.filter(x=>ocSwapState(x)==="accepted").length:0;
     if(q)o.wait.push({t:q+" on-call swap"+s(q)+" to approve",p:"On-Call Schedule",go:()=>set({mod:"oncall",oncallTab:"swaps"})});
   }
-  if((isPD()||u.role==="chief")&&LEAVE_PENDING_COUNT>0)o.wait.push({t:LEAVE_PENDING_COUNT+" leave request"+s(LEAVE_PENDING_COUNT)+" to approve",p:"Annual Leave",go:()=>set({mod:"leave",leaveTab:"requests"})});
+  if(appr&&(isPD()||u.role==="chief")&&LEAVE_PENDING_COUNT>0)o.wait.push({t:LEAVE_PENDING_COUNT+" leave request"+s(LEAVE_PENDING_COUNT)+" to approve",p:"Annual Leave",go:()=>set({mod:"leave",leaveTab:"requests"})});
   if(isPD()&&PROMOTION_NEEDED)o.wait.push({t:"Annual promotion to review",s:"AY "+promoAY()+"–"+(promoAY()+1),p:"the review",go:()=>set({showPromoModal:true})});
-  if(isPD())KPI_PROPOSALS.filter(p=>p.status==="pending"&&p.quarter==null).forEach(p=>{
+  if(appr&&isPD())KPI_PROPOSALS.filter(p=>p.status==="pending"&&p.quarter==null).forEach(p=>{
     const r=resById(p.resident_id),m=parseProposalNote(p.note),L={publication:"Publication",oral:"Oral presentation",poster:"Poster",qi:"QI project",awards:"Award",volunteering:"Volunteering"};
     o.sub.push({t:(r?r.name:"Unknown"),n:L[p.field_key]||p.field_key,s:(L[p.field_key]||p.field_key)+(m.title?" · "+m.title:""),p:"KPI Dashboard",go:()=>set({mod:"kpi",kpiSelRes:p.resident_id,kpiTab:"yearly"})});});
   if(brVotingIsOpen()&&u.profileId&&!brMyVote()){const p=brPeriod();
@@ -6776,9 +6779,9 @@ function upItems(){
   if(FB_STATE==="idle"&&(fbIsResident()||fbIsAdmin()))loadFeedback();
   const r=FB_STATE==="ready"?fbOpenRound():null;
   if(r&&fbIsAdmin()){const ro=fbRoster(r);
-    o.due.push({d:r.deadline||null,t:"Programme review",s:ro.filter(x=>fbDone(x.id,r)).length+" of "+ro.length+" residents have submitted",p:"Feedback",go:()=>set({mod:"feedback",fbTab:"review",fbRound:r.id})});}
+    o.due.push({d:r.deadline||null,t:"Program review",s:ro.filter(x=>fbDone(x.id,r)).length+" of "+ro.length+" residents have submitted",p:"Feedback",go:()=>set({mod:"feedback",fbTab:"review",fbRound:r.id})});}
   if(r&&fbIsResident()&&fbEligible(resById(u.rid),r)&&!fbDone(u.rid,r))
-    o.due.push({d:r.deadline||null,t:"Programme review",s:fbRoundLabel(r)+" · about ten minutes",p:"Feedback",go:()=>set({mod:"feedback",fbTab:"review"})});
+    o.due.push({d:r.deadline||null,t:"Program review",s:fbRoundLabel(r)+" · about ten minutes",p:"Feedback",go:()=>set({mod:"feedback",fbTab:"review"})});
   Object.keys(o).forEach(k=>{o[k]=o[k].filter(x=>!x.d||upDays(x.d)<=UP_DAYS);});
   Object.values(o).forEach(l=>l.sort((a,b)=>(a.d||"").localeCompare(b.d||"")));
   return o;
