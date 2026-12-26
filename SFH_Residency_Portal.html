@@ -464,7 +464,8 @@ th.ov-th{text-align:center;}
 /* ── Home: upcoming strip (residents) ── */
 .up{padding:20px 48px 0;}
 .up-h{font-size:.68rem;letter-spacing:.15em;text-transform:uppercase;color:#a94e2c;font-weight:700;margin:0 0 10px;}
-.up-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;}
+.up-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;}
+@media(max-width:1200px){.up-grid{grid-template-columns:repeat(auto-fit,minmax(300px,1fr));}}
 .up-card{border-radius:12px;border:1px solid;padding:13px 15px 12px;display:flex;flex-direction:column;min-width:0;}
 .up-oncall{background:#f6e1a8;border-color:#e6cd86;}
 .up-duty{background:#f2eee3;border-color:#ddd6c4;}
