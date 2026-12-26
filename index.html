@@ -5427,7 +5427,7 @@ function noteTypeInfo(t){
 function getAccess(cid){return RESIDENTS.filter(r=>MENTORS[r.id]===cid).map(r=>r.id);}
 function isPdRole(r){return r==="pd"||r==="deputy_pd"||r==="dio"||r==="ceo";}
 // Approving or refusing a request (leave, on-call swaps, KPI submissions) is not the DIO's or the CEO's job
-// (PD, 26 Dec 2026). They read the same pages without the buttons.
+// (PD, 26 Dec 2026), nor is recording a swap by hand. They read the same pages without the buttons.
 function mayDecide(){const r=STATE.user?.role;return !!r&&r!=="dio"&&r!=="ceo";}
 function effectiveRole(r){return (r==="dio"||r==="ceo")?"pd":r;}
 // A module may name roles it never opens for, whatever the Control Centre ticks say. The DIO and
@@ -20865,7 +20865,7 @@ function renderSwapsTab(){
       el("p",null,ed
         ?"Residents ask each other to swap or cover an on-call. Once the colleague accepts, it comes here. The schedule changes only when "+(mayDecide()?"you approve.":"it is approved.")
         :"Your swap and cover requests. To ask for one, open My On-Calls and choose Swap or cover beside the on-call."),
-      ed&&canEditOncall()?el("button",{cls:"sbtn ghost",onClick:ocSwapOpenStaff},"Record a swap"):null),
+      ed&&canEditOncall()&&mayDecide()?el("button",{cls:"sbtn ghost",onClick:ocSwapOpenStaff},"Record a swap"):null),
     ed?el("div",{cls:"ocs-h"},"Waiting for approval",el("span",null,String(queue.length))):null,
     ed&&!queue.length?el("p",{cls:"ocs-empty"},"Nothing is waiting for approval."):null,
     ...queue.map(s=>ocSwapTicket(s,{act:true,actions:queueActions(s)})),
