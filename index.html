@@ -519,6 +519,18 @@ th.ov-th{text-align:center;}
   .up .upl-o button.upl-go{padding:8px 0;font-weight:700;color:#1F1A12;text-decoration:underline;text-underline-offset:3px;}
 }
 @media(max-width:375px){.up .upl-b{gap:6px;padding:0 8px;}.upl-k{flex-basis:50px;}.upl-t{font-size:.79rem;}.upl-c{flex-basis:14px;}.upl-n{padding:1px 5px;}.upl-o{padding-left:64px;}}
+/* Last winners and the next vote together: the year stays with the winners it belongs to, the vote gets its own full line */
+.stars-banner .vote-strip-text{color:#443C2F;opacity:1;}
+.stars-banner.both{column-gap:16px;}
+.stars-banner.both .stars-qpill{order:0;margin-inline-start:0;letter-spacing:.5px;padding:4px 10px;}
+.stars-banner.both .stars-voting-strip{flex:1 1 560px;max-width:none;}
+.stars-banner.both .stars-voting-strip .vote-strip-text{flex:0 1 auto;}
+@media(max-width:600px){
+  .stars-banner.both{column-gap:10px;}
+  .stars-banner.voting.both .stars-qpill{position:static;margin-inline-start:auto;letter-spacing:.2px;padding:4px 8px;}
+  .stars-banner.both .stars-voting-strip{flex:1 1 100%;}
+  .stars-banner.both .stars-voting-strip .vote-strip-text{flex:1 1 calc(100% - 40px);}
+}
 /* ── Tablet overrides ── */
 @media(max-width:900px){
   .home-hero{padding:36px 28px 40px;}
@@ -14584,7 +14596,7 @@ function renderBestResidentBanner(){
   const votingStrip=isOpen?el("div",{cls:"stars-voting-strip"},
     el("div",{cls:"vote-pulse-dot"}),
     el("div",{cls:"vote-strip-text"},
-      el("strong",null,"Voting is open! "), "Cast your vote for Best Senior and Best Junior — counts "+BR_VOTE_PCT+"% of the final score." ),
+      el("strong",null,"Vote for the "+quarterLabel(act.q)+" Stars. "), "Best Senior and Best Junior, "+BR_VOTE_PCT+"% of the final score." ),
     cd?el("div",{cls:"vote-strip-cd"},cd):null,
     el("button",{cls:"sbtn primary",st:{fontSize:".78rem",padding:"5px 12px"},onClick:()=>set({mod:"best_resident",brTab:"vote"})},"Vote →")
   ):null;
@@ -14592,7 +14604,7 @@ function renderBestResidentBanner(){
   const isWon=announced&&!!W.senior_resident_id;
   const moreBtn=isWon?el("button",{cls:"stars-more",onClick:()=>set({mod:"best_resident",brTab:"hof",brHofLoaded:false})},"See the full podium ",el("span",null,"→")):null;
   const certBtn=isWon?brMyCertButton(W):null;
-  return el("div",{cls:"stars-banner"+(isWon?" won":actRow&&actRow.announced_at?" ann":"")+(votingStrip?" voting":"")},
+  return el("div",{cls:"stars-banner"+(isWon?" won":actRow&&actRow.announced_at?" ann":"")+(votingStrip?" voting":"")+(isWon&&votingStrip?" both":"")},
     ...(isWon?[brBandStars(44)]:[
       spark({left:"12%",top:"30%"}),spark({left:"27%",top:"65%",width:"4px",height:"4px",background:"#e8a000",animationDelay:".8s"}),
       spark({left:"45%",top:"20%",animationDelay:"1.5s"}),spark({right:"18%",top:"40%",animationDelay:".3s"})]),
