@@ -466,11 +466,20 @@ th.ov-th{text-align:center;}
 .up-h{font-size:.68rem;letter-spacing:.15em;text-transform:uppercase;color:#a94e2c;font-weight:700;margin:0 0 10px;}
 .up-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;}
 @media(max-width:1200px){.up-grid{grid-template-columns:repeat(auto-fit,minmax(300px,1fr));}}
+@media(min-width:1201px){.up-grid.n5{grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;}.n5 .up-card{padding:9px 11px;}.n5 .up-k{gap:6px;letter-spacing:.05em;}.n5 .up-in{font-size:.7rem;}.n5 .up-lg{display:none;}}
+@media(min-width:1201px) and (max-width:1279px){.n5 .up-k{letter-spacing:0;gap:4px;}}
+@media(max-width:1200px){.up-grid.n5{grid-template-columns:repeat(6,1fr);}.up-grid.n5>*{grid-column:span 2;}.up-grid.n5>.up-w{grid-column:span 3;}}
+@media(min-width:801px) and (max-width:1200px){.up-grid.n3{grid-template-columns:repeat(3,1fr);}}
+@media(max-width:1000px){.up-grid.n5>*,.up-grid.n5>.up-w{grid-column:span 3;}.up-grid.n5>.up-1{grid-column:span 6;}}
 .up-card{border-radius:12px;border:1px solid;padding:13px 15px 12px;display:flex;flex-direction:column;min-width:0;}
 .up-oncall{background:#f6e1a8;border-color:#e6cd86;}
 .up-duty{background:#f2eee3;border-color:#ddd6c4;}
 .up-quiz{background:#fcefe6;border-color:#eed6c6;}
 .up-due{background:#dbebe1;border-color:#bdd8c8;}
+.up-wait{background:#f8dfd6;border-color:#eabfb0;}
+.up-sub{background:#e3e9ea;border-color:#c6d2d5;}
+.up-wait .up-more{border-top:0;margin-top:0;padding-top:0;}
+.up button.up-row.up-wr{font-size:.9rem;font-weight:700;line-height:1.35;}
 .up-k{display:flex;justify-content:space-between;gap:10px;font-size:.66rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#6a4c10;margin-bottom:5px;}
 .up-in{letter-spacing:0;text-transform:none;font-size:.72rem;font-weight:600;color:#443C2F;white-space:nowrap;}
 .up-in.soon{color:#8f1832;font-weight:700;}
@@ -6663,7 +6672,7 @@ function renderAccountModal(){
 }
 function getMyDuties(){
   const u=STATE.user;
-  if(!u||u.role!=="resident"||!u.rid)return[];
+  if(!u||(u.role!=="resident"&&u.role!=="chief")||!u.rid)return[];
   const todayStr=toLocalYMD(new Date());
   const duties=[];
   MM_SESSIONS.forEach(s=>{
@@ -6688,20 +6697,63 @@ function applyHomeUpcoming(raw){const n=raw&&typeof raw==="object"?Number(raw.da
 // "Nothing", which would tell a resident they are free when the read had not finished or had failed.
 const UP_LOAD={};
 function upState(k){
+  if(k==="wait"||k==="sub"||!STATE.user.rid)return "ok";
   const fb=!fbIsResident()||FB_STATE==="ready"?"ok":FB_STATE==="error"?"err":"";
   const src=k==="oncall"?[UP_LOAD.oncall]:k==="duty"?[UP_LOAD.mm]:k==="quiz"?[UP_LOAD.mm,UP_LOAD.teach]:[UP_LOAD.ann,fb];
   return src.includes("err")?"err":src.every(x=>x==="ok")?"ok":"wait";
 }
-const UP_KINDS=[["oncall","On-call"],["duty","Morning meeting duty"],["quiz","Quiz"],["due","Due"]];
+const UP_KINDS=[["wait","To do"],["sub","KPI submissions"],["oncall","On-call"],["duty","Morning meeting duty"],["quiz","Quiz"],["due","Due"]];
 // "test" is left out on purpose: "Thyroid function tests" is a topic, not a quiz.
 function upIsQuiz(t){return /\b(quiz(zes)?|exams?)\b/i.test(t||"")&&!/physical exam/i.test(t||"");}
 function upDate(ds){const d=oncallDateObj(ds);return CAL_DOW[d.getDay()]+" "+d.getDate()+" "+CAL_MONTHS[d.getMonth()].slice(0,3);}
 function upDays(ds){const t=new Date();t.setHours(0,0,0,0);return Math.round((oncallDateObj(ds)-t)/86400000);}
 function upIn(n){return n<0?"overdue "+(-n)+(n===-1?" day":" days"):n===0?"Today":n===1?"Tomorrow":"in "+n+" days";}
+// Everything the portal is waiting on this person for, whatever their role. "wait" has no date: signatures,
+// answers and approvals. Dated tasks go to "due". Uses only what this account can already read.
+function upTodos(o,u,today){
+  const s=n=>n===1?"":"s",iso=x=>x?toLocalYMD(new Date(x)):null;
+  if(PENDING_COUNSEL_COUNT>0)o.wait.push({t:PENDING_COUNSEL_COUNT+" counselling record"+s(PENDING_COUNSEL_COUNT)+" to sign",p:"Counseling",go:()=>set({mod:"counseling"})});
+  if(ONCALL_SWAPS_OK){
+    if(u.rid)ONCALL_SWAPS.filter(x=>x.partner_id===u.rid&&ocSwapState(x)==="pending").forEach(x=>
+      o.wait.push({t:(x.kind==="swap"?"Swap":"Cover")+" request: "+ocSwapName(x.requester_id),s:ocSwapDayText(x.from_date)+" · accept or decline",p:"On-Call Schedule",go:()=>set({mod:"oncall",oncallTab:"mine"})}));
+    const q=isOncallEditor()?ONCALL_SWAPS.filter(x=>ocSwapState(x)==="accepted").length:0;
+    if(q)o.wait.push({t:q+" on-call swap"+s(q)+" to approve",p:"On-Call Schedule",go:()=>set({mod:"oncall",oncallTab:"swaps"})});
+  }
+  if((isPD()||u.role==="chief")&&LEAVE_PENDING_COUNT>0)o.wait.push({t:LEAVE_PENDING_COUNT+" leave request"+s(LEAVE_PENDING_COUNT)+" to approve",p:"Annual Leave",go:()=>set({mod:"leave",leaveTab:"requests"})});
+  if(isPD()&&PROMOTION_NEEDED)o.wait.push({t:"Annual promotion to review",s:"AY "+promoAY()+"–"+(promoAY()+1),p:"the review",go:()=>set({showPromoModal:true})});
+  if(isPD())KPI_PROPOSALS.filter(p=>p.status==="pending"&&p.quarter==null).forEach(p=>{
+    const r=resById(p.resident_id),m=parseProposalNote(p.note),L={publication:"Publication",oral:"Oral presentation",poster:"Poster",qi:"QI project",awards:"Award",volunteering:"Volunteering"};
+    o.sub.push({t:(r?r.name:"Unknown"),n:L[p.field_key]||p.field_key,s:(L[p.field_key]||p.field_key)+(m.title?" · "+m.title:""),p:"KPI Dashboard",go:()=>set({mod:"kpi",kpiSelRes:p.resident_id,kpiTab:"yearly"})});});
+  if(brVotingIsOpen()&&u.profileId&&!brMyVote()){const p=brPeriod();
+    o.due.push({d:iso(BEST_STATUS.voting_deadline),t:"Vote for the Q"+p.q+" Stars",s:"Best Senior and Best Junior",p:"Best Resident",go:()=>set({mod:"best_resident",brTab:"vote"})});}
+  // The on-call survey, while it is open and this person has not submitted
+  if(fbIsResident())Object.keys(ONCALL_PREFS_STATUS).map(Number).forEach(b=>{const w=ONCALL_PREFS_STATUS[b];
+    if(!w.is_open||(w.deadline&&new Date(w.deadline)<new Date())||ONCALL_PREFS.some(p=>p.block_number===b&&p.resident_id===u.rid&&p.status==="submitted"))return;
+    o.due.push({d:iso(w.deadline),t:"On-call preferences",s:"Block "+b+" survey",p:"On-Call Schedule",go:()=>set({mod:"oncall",oncallTab:"prefs",oncallBlock:b})});});
+  // Self-assessment: only a period the PD has given a due date and not locked
+  if(u.role==="resident"&&u.rid){
+    if(SA_STATE==="idle")loadSelfAssess();
+    if(SA_STATE==="ready")meWindow().forEach(h=>{const w=saPeriodRow(h.ay,h.q),x=saFind(u.rid,h.q,h.ay);
+      if(!w||!w.due_on||w.locked||(x&&x.status==="submitted"))return;
+      o.due.push({d:w.due_on,t:"Self-assessment",s:meQLabel(h.ay,h.q)+(x?" · draft saved":""),p:"Mentorship ILP",go:()=>set({mod:"mentorship",meTab:"self",saKey:h.ay+"-"+h.q})});});
+  }
+  if(u.role==="consultant"&&u.cid){
+    // Quizzes this consultant assesses: the coming ones, and past ones still without a mark
+    QUIZZES.filter(q=>q.assigned_mentor_id===u.cid).forEach(q=>{const go=()=>set({mod:"quiz"});
+      if(q.date>=today)o.quiz.push({d:q.date,t:q.title,s:"You are the assessor · max "+q.max,p:"Quiz Marks",go});
+      else if(!q.published&&!Object.keys(q.sc).length)o.wait.push({t:"Marks to enter: "+q.title,s:"Quiz on "+upDate(q.date),p:"Quiz Marks",go});});
+    if(ME_STATE==="idle")loadMentorship();
+    const h=meLatestDone(),mine=RESIDENTS.filter(r=>MENTORS[r.id]===u.cid);
+    if(ME_STATE==="ready"&&h&&h.ay===CURRENT_ACADEMIC_YEAR&&!meRunning(h)){
+      const left=mine.filter(r=>{const e=meFind(r.id,h.q,h.ay);return !(e&&e.status==="submitted");});
+      if(left.length)o.wait.push({t:left.length+" learning plan"+s(left.length)+" to write",s:meQLabel(h.ay,h.q)+" · "+left.slice(0,3).map(r=>r.name).join(", ")+(left.length>3?" +"+(left.length-3):""),p:"Mentorship ILP",go:()=>set({mod:"mentorship",meKey:h.ay+"-"+h.q})});
+    }
+  }
+}
 function upItems(){
-  const u=STATE.user,today=toLocalYMD(new Date()),o={oncall:[],duty:[],quiz:[],due:[]};
+  const u=STATE.user,today=toLocalYMD(new Date()),o={wait:[],sub:[],oncall:[],duty:[],quiz:[],due:[]};
   const who=(id,label)=>{const r=id?anyResById(id):null;return r?r.name:(label||"");};
-  ONCALL_DATA.filter(e=>e.resident_id===u.rid&&(isOncallEditor()||e.published)&&e.schedule_date>=today).forEach(e=>{
+  if(u.rid)ONCALL_DATA.filter(e=>e.resident_id===u.rid&&(isOncallEditor()||e.published)&&e.schedule_date>=today).forEach(e=>{
     const s=ocSlotByKey(e.slot_key);
     o.oncall.push({d:e.schedule_date,t:s?s.label:e.slot_key,x:e.is_extra?"Extra (penalty)":"",
       s:oncallHoursLabel(e.slot_key,e.schedule_date).replace("-","–")+" · Block "+e.block_number,go:()=>set({mod:"oncall",oncallTab:"mine"})});
@@ -6717,19 +6769,22 @@ function upItems(){
     o.quiz.push({d:s.session_date,t:s.topic,s:"Block "+s.block_number+(q?" · max "+q.max:"")+(a?" · assessor "+a.name:""),
       go:()=>set(mod==="mm"?{mod:"morning",mmTab:"schedule",mmBlock:s.block_number}:{mod:"teaching",teachBlock:s.block_number})});
   };
-  MM_SESSIONS.forEach(s=>quiz(s,"mm"));TEACH_SESSIONS.forEach(s=>quiz(s,"te"));
+  if(u.rid){MM_SESSIONS.forEach(s=>quiz(s,"mm"));TEACH_SESSIONS.forEach(s=>quiz(s,"te"));}
+  upTodos(o,u,today);
   announcementsForResident(u.rid).filter(a=>a.deadline_date&&a.deadline_date>=today)
     .forEach(a=>o.due.push({d:a.deadline_date,t:a.title,s:a.description||"",go:()=>set({mod:"calendar"})}));
-  if(FB_STATE==="idle"&&fbIsResident())loadFeedback();
+  if(FB_STATE==="idle"&&(fbIsResident()||fbIsAdmin()))loadFeedback();
   const r=FB_STATE==="ready"?fbOpenRound():null;
-  if(r&&fbEligible(resById(u.rid),r)&&!fbDone(u.rid,r))
-    o.due.push({d:r.deadline||null,t:"Programme review",s:fbRoundLabel(r)+" · about ten minutes",go:()=>set({mod:"feedback",fbTab:"review"})});
+  if(r&&fbIsAdmin()){const ro=fbRoster(r);
+    o.due.push({d:r.deadline||null,t:"Programme review",s:ro.filter(x=>fbDone(x.id,r)).length+" of "+ro.length+" residents have submitted",p:"Feedback",go:()=>set({mod:"feedback",fbTab:"review",fbRound:r.id})});}
+  if(r&&fbIsResident()&&fbEligible(resById(u.rid),r)&&!fbDone(u.rid,r))
+    o.due.push({d:r.deadline||null,t:"Programme review",s:fbRoundLabel(r)+" · about ten minutes",p:"Feedback",go:()=>set({mod:"feedback",fbTab:"review"})});
   Object.keys(o).forEach(k=>{o[k]=o[k].filter(x=>!x.d||upDays(x.d)<=UP_DAYS);});
   Object.values(o).forEach(l=>l.sort((a,b)=>(a.d||"").localeCompare(b.d||"")));
   return o;
 }
 function upInEl(k,it){
-  if(!it.d)return el("span",{cls:"up-in"},"Open now");
+  if(!it.d)return k==="due"?el("span",{cls:"up-in"},"Open now"):null;
   const n=upDays(it.d);
   return el("span",{cls:"up-in"+(n===0?" now":k==="due"&&n<=3?" soon":"")},upIn(n));
 }
@@ -6738,62 +6793,65 @@ function upLead(it){
     el("div",{cls:"up-t"},it.t,it.d?" · ":null,it.d?el("span",{cls:"up-nb"},upDate(it.d)):null),
     it.s||it.x?el("div",{cls:"up-d"},it.x?el("span",{cls:"up-x"},it.x+(it.s?" · ":"")):null,it.s):null);
 }
-function upRow(it){
-  return el("button",{type:"button",cls:"up-row",title:it.s||"",onClick:it.go},
-    el("span",{cls:"up-rd"},it.d?upDate(it.d):"Open"),el("span",{cls:"up-rt"},it.t+(it.n?" · "+it.n:""),it.x?el("span",{cls:"up-x"}," · Extra"):null));
+function upRow(it,k){
+  return el("button",{type:"button",cls:"up-row"+(k==="wait"?" up-wr":""),title:it.s||"",onClick:it.go},
+    k==="wait"||k==="sub"?null:el("span",{cls:"up-rd"},it.d?upDate(it.d):"Open"),el("span",{cls:"up-rt"},it.t+(it.n?" · "+it.n:""),it.x?el("span",{cls:"up-x"}," · Extra"):null));
 }
 // Phone: one line per kind (the PD's choice A, 26 Dec 2026). A tap opens the hours, the other dates and
 // the way to the full page. The style sheet shows this list up to 600px wide and the cards above that.
-const UP_SHORT={oncall:"On-call",duty:"Meeting",quiz:"Quiz",due:"Due"};
+const UP_SHORT={wait:"To do",sub:"KPI",oncall:"On-call",duty:"Meeting",quiz:"Quiz",due:"Due"};
 function upPhoneRow(k,items){
   const a=items[0],st=upState(k);
   if(!a){
     if(st==="ok")return null;
     return el("div",{cls:"upl-r up-"+k},el("div",{cls:"upl-b"},el("span",{cls:"upl-k"},UP_SHORT[k]),el("span",{cls:"upl-w"},st==="err"?"Could not load. Reload the page.":"Loading…")));
   }
-  const n=a.d?upDays(a.d):null,open=!!(STATE.upOpen||{})[k],rest=items.slice(1,k==="due"?5:4),hidden=items.length-1-rest.length;
-  const page={oncall:"On-Call Schedule",duty:"Morning Meetings",quiz:"the schedule",due:a.t==="Programme review"?"Feedback":"Calendar"}[k];
+  const n=a.d?upDays(a.d):null,open=!!(STATE.upOpen||{})[k],rest=items.slice(1,k==="wait"?99:k==="due"||k==="sub"?6:4),hidden=items.length-1-rest.length;
+  const page=a.p||{oncall:"On-Call Schedule",duty:"Morning Meetings",quiz:"the schedule",due:"Calendar"}[k];
   return el("div",{cls:"upl-r up-"+k},
     el("button",{type:"button",cls:"upl-b","aria-expanded":open?"true":"false",onClick:()=>set({upOpen:Object.assign({},STATE.upOpen,{[k]:!open})})},
       el("span",{cls:"upl-k"},UP_SHORT[k]),el("span",{cls:"upl-t"},a.t),
-      el("span",{cls:"upl-d"+(n!==null&&n<2?" now":"")},n===null?"Open now":n===0?"Today":n===1?"Tomorrow":upDate(a.d)),
+      el("span",{cls:"upl-d"+(n!==null&&n<2?" now":"")},n===null?(k==="due"?"Open now":""):n===0?"Today":n===1?"Tomorrow":upDate(a.d)),
       items.length>1?el("span",{cls:"upl-n"},"+"+(items.length-1)):null,el("span",{cls:"upl-c","aria-hidden":"true"})),
     open?el("div",{cls:"upl-o"},
       el("div",null,n===null?null:(n<2?upDate(a.d):upIn(n))+(a.x||a.s?" · ":""),a.x?el("span",{cls:"up-x"},a.x+(a.s?" · ":"")):null,a.s),
-      ...rest.map(upRow),
+      ...rest.map(x=>upRow(x,k)),
       hidden>0?el("div",{cls:"up-later"},"+"+hidden+" more"):null,
       el("button",{type:"button",cls:"upl-go",onClick:a.go},"Open "+page)):null);
 }
 function renderUpcoming(){
-  const all=upItems();
+  const u=STATE.user,all=upItems();let seen=0;
   const lines=UP_KINDS.map(([k])=>upPhoneRow(k,all[k])).filter(Boolean);
   const none=[];
   const cards=UP_KINDS.map(([k,label])=>{
-    const now=all[k],lead=now[0],rest=now.slice(1,k==="due"?5:4);
+    const now=all[k],lead=now[0],rest=now.slice(1,k==="wait"?99:k==="due"||k==="sub"?6:4);
     const hidden=now.length-(lead?1:0)-rest.length;
-    const open=!!(STATE.upOpen||{})[k];
+    const open=k==="wait"||!!(STATE.upOpen||{})[k];   // what waits for this person is never folded away
     const st=upState(k),bare=!lead&&st==="ok";
-    if(bare)none.push(k==="duty"?"morning meeting duty":k==="due"?"deadline":label.toLowerCase());
+    if(!bare)seen++;
+    if(bare&&u.rid&&k!=="wait"&&k!=="sub")none.push(k==="duty"?"morning meeting duty":k==="due"?"deadline":label.toLowerCase());
     return el("section",{cls:"up-card up-"+k+(bare?" up-none":""),"aria-label":label},
-      el("div",{cls:"up-k"},el("span",null,label),lead?upInEl(k,lead):null),
+      el("div",{cls:"up-k"},el("span",null,k==="duty"?[el("span",{cls:"up-lg"},"Morning "),"Meeting duty"]:label),lead?upInEl(k,lead):null),
       lead?upLead(lead):el("div",{cls:"up-t",st:{fontWeight:"500",color:"#5C5345"}},st==="wait"?"Loading…":st==="err"?"Could not load. Reload the page.":"Nothing in the next "+UP_DAYS+" days"),
-      rest.length?el("button",{type:"button",cls:"up-tog","aria-expanded":open?"true":"false",onClick:()=>set({upOpen:Object.assign({},STATE.upOpen,{[k]:!open})})},
-        el("u",null,open?"Show less":"+"+(rest.length+hidden)+" more"),open?null:" · "+upDate(rest[0].d)+(k==="due"?" "+rest[0].t:""),
+      rest.length&&k!=="wait"?el("button",{type:"button",cls:"up-tog","aria-expanded":open?"true":"false",onClick:()=>set({upOpen:Object.assign({},STATE.upOpen,{[k]:!open})})},
+        el("u",null,open?"Show less":"+"+(rest.length+hidden)+" more"),open?null:" · "+(rest[0].d?upDate(rest[0].d)+(k==="due"?" "+rest[0].t:""):rest[0].t),
         !open&&rest.some(x=>x.x)?el("span",{cls:"up-x"}," · "+rest.filter(x=>x.x).length+" extra"):null):null,
       open&&rest.length?el("div",{cls:"up-more"},
-        ...rest.map(upRow),
+        ...rest.map(x=>upRow(x,k)),
         hidden>0?el("div",{cls:"up-later"},"+"+hidden+" more"):null):null);
   });
+  if(!seen&&!u.rid)return null;   // staff with nothing to do see no strip at all
+  cards.filter(c=>!c.classList.contains("up-none")).forEach((c,i)=>{if(!i)c.classList.add("up-1");if(seen===5&&i>2)c.classList.add("up-w");});
   return el("div",{cls:"up"},
     el("h2",{cls:"up-h"},"Upcoming · next "+UP_DAYS+" days"),
-    el("div",{cls:"up-grid"},...cards),
+    el("div",{cls:"up-grid n"+seen},...cards),
     lines.length?el("div",{cls:"upl"},...lines):null,
     none.length?el("p",{cls:"up-line"},"Next "+UP_DAYS+" days: no "+none.join(", no ")+"."):null);
 }
 function renderModGrid(){
   const u=STATE.user;
   const avail=MODS.filter(m=>modOk(m,u));
-  const upStrip=u.role==="resident"&&u.rid?renderUpcoming():null;
+  const upStrip=renderUpcoming();
   const today=new Date();
   const hour=today.getHours();
   const greeting=hour<12?"Good morning":hour<17?"Good afternoon":"Good evening";
@@ -6888,70 +6946,6 @@ function renderModGrid(){
     )
   );
 
-  // ── Alerts ───────────────────────────────────────────────────
-  const alerts=[];
-  if(PENDING_COUNSEL_COUNT>0) alerts.push(
-    el("div",{cls:"alert-red",st:{cursor:"pointer",marginTop:"16px"},onClick:()=>set({mod:"counseling"})}, "You have "+PENDING_COUNSEL_COUNT+" counseling record"+(PENDING_COUNSEL_COUNT>1?"s":"")+" awaiting your countersignature. Click to review." )
-  );
-  if(isPD()&&PROMOTION_NEEDED) alerts.push(
-    el("div",{cls:"alert-yellow",st:{cursor:"pointer",marginTop:"16px"},onClick:()=>set({showPromoModal:true})}, "Annual promotion review due — AY "+promoAY()+"–"+(promoAY()+1)+" level changes pending. Click to review." )
-  );
-  if((isPD()||u.role==="chief")&&LEAVE_PENDING_COUNT>0) alerts.push(
-    el("div",{cls:"alert-yellow",st:{cursor:"pointer",marginTop:"16px"},onClick:()=>set({mod:"leave",leaveTab:"requests"})}, ""+LEAVE_PENDING_COUNT+" leave request"+(LEAVE_PENDING_COUNT>1?"s":"")+" pending your review. Click to approve or reject." )
-  );
-  if(isPD()){
-    const kpiPending=KPI_PROPOSALS.filter(p=>p.status==="pending"&&p.quarter==null);
-    if(kpiPending.length>0){
-      const fieldLabels_={publication:"Research Publication",oral:"Oral Presentation",poster:"Poster Presentation",qi:"QI Project",awards:"Award / Honor",volunteering:"Volunteering"};
-      alerts.push(
-        el("div",{cls:"alert-yellow",st:{marginTop:"16px"}},
-          el("div",{st:{fontWeight:"700",marginBottom:"8px"}},""+kpiPending.length+" KPI Achievement Submission"+(kpiPending.length>1?"s":"")+" Pending Review"),
-          ...kpiPending.slice(0,5).map(p=>{
-            const r=resById(p.resident_id);
-            const label=fieldLabels_[p.field_key]||p.field_key;
-            const m=parseProposalNote(p.note);
-            return el("div",{st:{display:"flex",gap:"10px",alignItems:"center",padding:"6px 0",borderBottom:"1px solid #fde68a",cursor:"pointer"},
-              onClick:()=>set({mod:"kpi",kpiSelRes:p.resident_id,kpiTab:"yearly"})},
-              el("div",{st:{flex:"1"}},
-                el("span",{st:{fontWeight:"700",fontSize:".85rem"}},(r?r.name:"Unknown")+" "),
-                el("span",{cls:"sh",st:{fontSize:".82rem"}},"submitted a "+label+(m.title?" — "+m.title:""))
-              ),
-              el("span",{cls:"sh",st:{fontSize:".75rem",whiteSpace:"nowrap"}},new Date(p.proposed_at).toLocaleDateString("en-GB",{day:"numeric",month:"short"})),
-              el("span",{st:{fontSize:".78rem",color:"#c96a4a",fontWeight:"600"}},"Review")
-            );
-          }),
-          kpiPending.length>5?el("div",{cls:"sh",st:{marginTop:"6px",fontSize:".78rem"}}, "+"+(kpiPending.length-5)+" more — go to KPI Dashboard to review all" ):null
-        )
-      );
-    }
-  }
-  // Oncall reminder for the chief and staff; residents have the upcoming strip
-  if(u.rid&&!upStrip){
-    const ocToday=toLocalYMD(new Date());
-    // Same (canEditOncall()||e.published) gate as the on-call grid. Without it the most
-    // prominent place in the portal -- the first card a resident sees on login -- announced a
-    // shift from an unpublished block. ONCALL_DATA rather than ocData() is deliberate here:
-    // the dashboard always means the year we are living in.
-    const nextOc=ONCALL_DATA.filter(e=>e.resident_id===u.rid&&(isOncallEditor()||e.published)&&e.schedule_date>=ocToday).sort((a,b)=>a.schedule_date.localeCompare(b.schedule_date))[0];
-    if(nextOc){
-      const ocSlot=ocSlotByKey(nextOc.slot_key);
-      const ocLabel=ocSlot?ocSlot.label:nextOc.slot_key;
-      const ocHrs=oncallHoursLabel(nextOc.slot_key,nextOc.schedule_date);
-      const[oy,om,od]=nextOc.schedule_date.split("-").map(Number);
-      const DN2=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
-      const ocDay=DN2[new Date(oy,om-1,od).getDay()];
-      const isOcToday=nextOc.schedule_date===ocToday;
-      alerts.push(
-        el("div",{cls:nextOc.is_extra?"alert-red":"alert-yellow",st:{cursor:"pointer",marginTop:"16px"},onClick:()=>set({mod:"oncall",oncallTab:"mine"})}, ""+(isOcToday?"On-Call TODAY":"Next On-Call")+": "+ocLabel+" · "+ocDay+" "+fmtDate(nextOc.schedule_date)+" · "+ocHrs+(nextOc.is_extra?" ·  Extra Penalty":"")+". Click to view your full schedule." )
-      );
-    }
-  }
-  const swAlert=ocSwapHomeAlert();if(swAlert)alerts.push(swAlert);
-  const fbAlert=upStrip?null:fbHomeAlert();if(fbAlert)alerts.push(fbAlert);
-  const alertsDiv=alerts.length?el("div",{cls:"home-alerts"},
-    ...alerts
-  ):null;
-
   // ── Module grid ──────────────────────────────────────────────
   const modules=el("div",{cls:"home-modules"},
     el("p",{cls:"home-section-tag"},"Quick Access"),
@@ -7007,7 +7001,6 @@ function renderModGrid(){
   // Stars banner — always shown to all logged-in users
   const banner=renderBestResidentBanner();
   if(banner)wrap.appendChild(banner);
-  if(alertsDiv)wrap.appendChild(alertsDiv);
   if(upStrip)wrap.appendChild(upStrip);
   wrap.appendChild(modules);
   return wrap;
@@ -20887,20 +20880,6 @@ function ocSwapTabCount(){
   const me=STATE.user.rid;
   return ONCALL_SWAPS.filter(s=>{const st=ocSwapState(s);return(isOncallEditor()&&st==="accepted")||(me&&s.partner_id===me&&st==="pending");}).length;
 }
-function ocSwapHomeAlert(){
-  if(!ONCALL_SWAPS_OK||!STATE.user)return null;
-  const me=STATE.user.rid;
-  const inc=me?ONCALL_SWAPS.filter(s=>s.partner_id===me&&ocSwapState(s)==="pending"):[];
-  const q=isOncallEditor()?ONCALL_SWAPS.filter(s=>ocSwapState(s)==="accepted"):[];
-  if(!inc.length&&!q.length)return null;
-  const lines=[];
-  if(inc.length===1)lines.push(ocSwapName(inc[0].requester_id)+" asks you to "+(inc[0].kind==="swap"?"swap on-calls":"cover an on-call")+": "+ocSwapDayText(inc[0].from_date)+". Open to accept or decline.");
-  else if(inc.length)lines.push(inc.length+" swap requests are waiting for your answer.");
-  if(q.length)lines.push(q.length+" on-call "+(q.length===1?"swap is":"swaps are")+" waiting for approval.");
-  return el("div",{cls:"alert-yellow",st:{cursor:"pointer",marginTop:"16px"},onClick:()=>set({mod:"oncall",oncallTab:inc.length&&!q.length?"mine":"swaps"})},
-    el("div",{st:{fontWeight:"700",marginBottom:"2px"}},"On-call swaps"),
-    ...lines.map(t=>el("div",{st:{fontSize:".82rem",marginTop:"2px"}},t)));
-}
 function renderOncall(){
   const u=STATE.user;
   const blk=STATE.oncallBlock||CURRENT_PERIOD;
@@ -22697,23 +22676,6 @@ async function fbSaveNote(x){
   Object.assign(x,data);delete _fbNote[x.id];showToast("Note saved.","success");
 }
 // Home-page alert: a resident with an open round not yet submitted, and the PD while a round is open.
-function fbHomeAlert(){
-  const u=STATE.user;if(!u)return null;
-  if(FB_STATE==="idle"&&(fbIsResident()||fbIsAdmin()))loadFeedback();
-  if(FB_STATE!=="ready")return null;
-  const r=fbOpenRound();if(!r)return null;
-  if(fbIsResident()&&fbEligible(resById(u.rid),r)&&!fbDone(u.rid,r)){
-    const d=fbDaysLeft(r);
-    return el("div",{cls:(d!=null&&d<=3)?"alert-red":"alert-yellow",st:{cursor:"pointer",marginTop:"16px"},onClick:()=>set({mod:"feedback",fbTab:"review"})},
-      "Programme review ("+fbRoundLabel(r)+") is "+(r.deadline?fbDueText(r)+", "+fmtDate(r.deadline):"open")+". About ten minutes. Click to fill it in.");
-  }
-  if(fbIsAdmin()){
-    const ro=fbRoster(r),n=ro.length,done=ro.filter(x=>fbDone(x.id,r)).length;
-    return el("div",{cls:"alert-yellow",st:{cursor:"pointer",marginTop:"16px"},onClick:()=>set({mod:"feedback",fbTab:"review",fbRound:r.id})},
-      "Programme review "+fbRoundLabel(r)+": "+done+" of "+n+" residents have submitted"+(r.deadline?", "+fbDueText(r):"")+". Click to read the results.");
-  }
-  return null;
-}
 // ─── RESIDENT SELF-ASSESSMENT (ACGME-I Milestones) ─────────────────────────────────────────────────────────────────
 // Second tab of the Mentorship module. Before each six-monthly Clinical Competency Committee review a resident
 // rates their OWN progress on the 19 ACGME-I Internal Medicine Milestone sub-competencies (Milestones 2.0,
