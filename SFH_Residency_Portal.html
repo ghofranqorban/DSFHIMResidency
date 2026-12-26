@@ -5426,6 +5426,9 @@ function noteTypeInfo(t){
 }
 function getAccess(cid){return RESIDENTS.filter(r=>MENTORS[r.id]===cid).map(r=>r.id);}
 function isPdRole(r){return r==="pd"||r==="deputy_pd"||r==="dio"||r==="ceo";}
+// Approving or refusing a request (leave, on-call swaps, KPI submissions) is not the DIO's or the CEO's job
+// (PD, 26 Dec 2026). They read the same pages without the buttons.
+function mayDecide(){const r=STATE.user?.role;return !!r&&r!=="dio"&&r!=="ceo";}
 function effectiveRole(r){return (r==="dio"||r==="ceo")?"pd":r;}
 // A module may name roles it never opens for, whatever the Control Centre ticks say. The DIO and
 // CEO follow the PD everywhere else, but the database gives them no counseling rows.
@@ -6712,8 +6715,7 @@ function upIn(n){return n<0?"overdue "+(-n)+(n===-1?" day":" days"):n===0?"Today
 // Everything the portal is waiting on this person for, whatever their role. "wait" has no date: signatures,
 // answers and approvals. Dated tasks go to "due". Uses only what this account can already read.
 function upTodos(o,u,today){
-  // The DIO and CEO read the programme; approving is not their job (PD, 26 Dec 2026)
-  const appr=u.role!=="dio"&&u.role!=="ceo";
+  const appr=mayDecide();
   const s=n=>n===1?"":"s",iso=x=>x?toLocalYMD(new Date(x)):null;
   if(PENDING_COUNSEL_COUNT>0)o.wait.push({t:PENDING_COUNSEL_COUNT+" counseling record"+s(PENDING_COUNSEL_COUNT)+" to sign",p:"Counseling",go:()=>set({mod:"counseling"})});
   if(ONCALL_SWAPS_OK){
@@ -11317,12 +11319,12 @@ function kpiSubmitLines(resId,roleKey,ctx){
         el("span",{cls:"subt"},L.title,L.sub?el("small",null," · "+L.sub):null),
         L.url?el("a",{href:/^https?:/i.test(L.url)?L.url:"#",target:"_blank",rel:"noopener",cls:"lnk",
           onClick:e=>{if(!/^https?:/i.test(L.url)){e.preventDefault();openStoredFile(L.bucket,L.url);}}},L.cert?"certificate":"evidence"):null);
-      if(kpiPdEdit()&&st==="pending"){
+      if(kpiPdEdit()&&mayDecide()&&st==="pending"){
         row.appendChild(el("button",{cls:"lnk",onClick:()=>kpiApproveProposal(p)},KPI_FIELD_RECORD[f]?"Approve → record":"Approve"));
         row.appendChild(el("button",{cls:"lnk del",onClick:()=>reviewProposal(p.id,false)},"Reject"));
       }
-      if(kpiPdEdit()&&st==="approved")row.appendChild(el("button",{cls:"lnk del",onClick:()=>revokeKpiApproval(resId,f,p.id)},"Undo"));
-      if(kpiPdEdit()&&st==="rejected")row.appendChild(el("button",{cls:"lnk",onClick:()=>reopenKpiProposal(p.id)},"Reopen"));
+      if(kpiPdEdit()&&mayDecide()&&st==="approved")row.appendChild(el("button",{cls:"lnk del",onClick:()=>revokeKpiApproval(resId,f,p.id)},"Undo"));
+      if(kpiPdEdit()&&mayDecide()&&st==="rejected")row.appendChild(el("button",{cls:"lnk",onClick:()=>reopenKpiProposal(p.id)},"Reopen"));
       wrap.appendChild(row);
     });
   });
@@ -12027,7 +12029,7 @@ function renderKPI(){
           el("span",{st:{fontSize:".82rem",fontWeight:"600",color:"#26523A"}},"Achieved this quarter"),
           canSetMilestone||kpiPdEdit()?el("button",{cls:"sbtn ghost",st:{fontSize:".72rem",padding:"3px 10px"},onClick:()=>saveKpiQuarterly(res.id,q,{[achievedKey]:false})},"Undo"):null
         ):pendingProp.length?el("div",null,
-          kpiPdEdit()?el("div",null,...pendingProp.map(p=>el("div",{st:{background:"rgba(203,161,85,.08)",border:"1px solid rgba(203,161,85,.3)",borderRadius:"10px",padding:"10px 12px",marginBottom:"6px"}},
+          kpiPdEdit()&&mayDecide()?el("div",null,...pendingProp.map(p=>el("div",{st:{background:"rgba(203,161,85,.08)",border:"1px solid rgba(203,161,85,.3)",borderRadius:"10px",padding:"10px 12px",marginBottom:"6px"}},
             el("div",{st:{fontSize:".74rem",fontWeight:"600",marginBottom:"6px",color:"rgba(31,26,18,.55)"}}, "Claimed by "+(p.proposed_by_role==="resident"?"the resident":p.proposed_by_role==="consultant"?"the mentor":"Chief Resident")+" · "+new Date(p.proposed_at).toLocaleDateString("en-GB",{day:"numeric",month:"short"})
             ),
             p.note?el("div",{st:{fontSize:".8rem",marginBottom:"8px",fontStyle:"italic",color:"rgba(31,26,18,.6)"}},"\""+p.note+"\""):null,
@@ -12317,7 +12319,7 @@ function renderLeaveRequests(){
       ),
       cleanComment(req.comment)?el("div",{st:{fontSize:".82rem",color:"rgba(31,26,18,.42)",marginBottom:"4px"}}," "+cleanComment(req.comment)):null,
       rejected&&rejNote?el("div",{st:{fontSize:".78rem",color:"#b91c1c",marginTop:"4px"}}," Rejected: "+rejNote):null,
-      showActions?el("div",{cls:"flex-gap",st:{marginTop:"8px",gap:"8px"}},
+      showActions&&mayDecide()?el("div",{cls:"flex-gap",st:{marginTop:"8px",gap:"8px"}},
         el("button",{cls:"sbtn success",st:{fontSize:".78rem"},onClick:async()=>{
           showConfirm("Approve this leave request for "+req.res.name+"?",async()=>{
             await approveLeaveRequest(req.id,req.res.id,req.from,req.to,req.days,req.comment);
@@ -12357,7 +12359,7 @@ function renderLeaveRequests(){
       ),
       bs?el("div",{st:{fontSize:".82rem",color:"#1F1A12",marginBottom:"8px"}}," "+fmt(fromDate)+" → "+fmt(toDate)):
         el("div",{cls:"sh",st:{marginBottom:"8px"}},"Dates unavailable for this block"),
-      el("button",{cls:"sbtn success",st:{fontSize:".78rem"},onClick:async()=>{
+      !mayDecide()?null:el("button",{cls:"sbtn success",st:{fontSize:".78rem"},onClick:async()=>{
         showConfirm("Approve rota leave Block "+l.period+" for "+l.res.name+"?",async()=>{
           if(!bs){showToast("Cannot compute dates for this block.","error");return;}
           const from=toLocalYMD(fromDate);
@@ -12374,7 +12376,7 @@ function renderLeaveRequests(){
         el("span",{cls:"card-title",st:{margin:"0"}},"Rota-Detected Leave"),
         el("span",{cls:"bdg",st:{background:"rgba(164,122,40,.15)",color:"#7a5a10"}},rotaPending.length+" pending approval")
       ),
-      el("div",{cls:"sh",st:{marginBottom:"12px",fontSize:".78rem"}},"Leave blocks detected from the master rota. Approve to formally record them."),
+      el("div",{cls:"sh",st:{marginBottom:"12px",fontSize:".78rem"}},"Leave blocks detected from the master rota."+(mayDecide()?" Approve to formally record them.":"")),
       el("div",null,...rotaPending.map(rotaRow))
     ):null,
     el("div",{cls:"card"},
@@ -12489,7 +12491,7 @@ function renderLeaveDetail(rid,onBack){
           el("span",{cls:"bdg",st:{background:"#FEFBF3",color:"#475569"}},l.partial?l.weeks+"wk":"28d"),
           isApproved
             ?el("span",{cls:"bdg",st:{background:"#dcfce7",color:"#166534"}}," Approved")
-            :(canEdit()?el("button",{cls:"sbtn success",st:{fontSize:".75rem",padding:"3px 10px"},onClick:async()=>{await approveRotaLeave(l);}},"Approve"):null)
+            :(canEdit()&&mayDecide()?el("button",{cls:"sbtn success",st:{fontSize:".75rem",padding:"3px 10px"},onClick:async()=>{await approveRotaLeave(l);}},"Approve"):null)
         );
       }))
     ),
@@ -12646,7 +12648,7 @@ function renderLeaveDetail(rid,onBack){
             ),
             cleanReason?el("div",{cls:"sh",st:{fontSize:".8rem"}},"Reason: "+cleanReason):null,
             isRejected&&rejNote?el("div",{st:{fontSize:".78rem",color:"#b91c1c",marginTop:"4px"}},"Note: "+rejNote):null,
-            isPending&&canEdit()?el("div",{cls:"flex-gap",st:{marginTop:"8px",gap:"8px"}},
+            isPending&&canEdit()&&mayDecide()?el("div",{cls:"flex-gap",st:{marginTop:"8px",gap:"8px"}},
               el("button",{cls:"sbtn success",st:{fontSize:".76rem"},onClick:async()=>{
                 showConfirm("Approve this leave request?",async()=>{
                   await approveLeaveRequest(req.id,rid,req.from,req.to,req.days,req.comment);
@@ -20827,6 +20829,7 @@ function renderSwapsTab(){
       ()=>ocSwapCall("oncall_swap_decide",{p_id:s.id,p_approve:true,p_note:null},"Approved. The schedule is updated."),"Approve","success");
   }
   function queueActions(s){
+    if(!mayDecide())return[el("span",{cls:"ocs-hint"},"Both residents agreed. Waiting for approval.")];
     if(rej===s.id){
       const note=el("input",{cls:"input",id:"ocs_note_"+s.id,type:"text",placeholder:"A line for the two residents (optional)",st:{flex:"1",minWidth:"180px"}});
       return[note,
@@ -20860,7 +20863,7 @@ function renderSwapsTab(){
   return el("div",{cls:"ocs-tab"},
     el("div",{cls:"ocs-head"},
       el("p",null,ed
-        ?"Residents ask each other to swap or cover an on-call. Once the colleague accepts, it comes here. The schedule changes only when you approve."
+        ?"Residents ask each other to swap or cover an on-call. Once the colleague accepts, it comes here. The schedule changes only when "+(mayDecide()?"you approve.":"it is approved.")
         :"Your swap and cover requests. To ask for one, open My On-Calls and choose Swap or cover beside the on-call."),
       ed&&canEditOncall()?el("button",{cls:"sbtn ghost",onClick:ocSwapOpenStaff},"Record a swap"):null),
     ed?el("div",{cls:"ocs-h"},"Waiting for approval",el("span",null,String(queue.length))):null,
