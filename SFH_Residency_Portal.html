@@ -461,6 +461,64 @@ th.ov-th{text-align:center;}
 .home-mod-arrow{font-size:.7rem;color:#c96a4a;font-weight:700;margin-top:12px;letter-spacing:.04em;}
 /* ── Home alerts strip ── */
 .home-alerts{padding:0 48px;}
+/* ── Home: upcoming strip (residents) ── */
+.up{padding:20px 48px 0;}
+.up-h{font-size:.68rem;letter-spacing:.15em;text-transform:uppercase;color:#a94e2c;font-weight:700;margin:0 0 10px;}
+.up-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;}
+.up-card{border-radius:12px;border:1px solid;padding:13px 15px 12px;display:flex;flex-direction:column;min-width:0;}
+.up-oncall{background:#f6e1a8;border-color:#e6cd86;}
+.up-duty{background:#f2eee3;border-color:#ddd6c4;}
+.up-quiz{background:#fcefe6;border-color:#eed6c6;}
+.up-due{background:#dbebe1;border-color:#bdd8c8;}
+.up-k{display:flex;justify-content:space-between;gap:10px;font-size:.66rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#6a4c10;margin-bottom:5px;}
+.up-in{letter-spacing:0;text-transform:none;font-size:.72rem;font-weight:600;color:#443C2F;white-space:nowrap;}
+.up-in.soon{color:#8f1832;font-weight:700;}
+.up-in.now{background:#1F1A12;color:#FEFBF3;border-radius:999px;padding:0 9px;}
+.up button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;text-align:start;cursor:pointer;width:100%;display:block;min-width:0;}
+.up button:focus-visible{outline:2px solid #1F1A12;outline-offset:3px;border-radius:4px;}
+.up-t{font-size:.9rem;font-weight:700;color:#1F1A12;line-height:1.35;overflow-wrap:anywhere;}
+.up button:hover .up-t,.up button.up-row:hover .up-rt{text-decoration:underline;text-underline-offset:3px;}
+.up-nb{white-space:nowrap;}
+.up-d{font-size:.8rem;color:#443C2F;line-height:1.45;margin-top:3px;}
+.up-x{color:#8f1832;font-weight:700;}
+.up-none{display:none;}
+.up-more{margin-top:10px;padding-top:7px;border-top:1px solid rgba(31,26,18,.13);}
+.up-later{font-size:.72rem;font-weight:600;color:#5C5345;margin:5px 0 1px;}
+.up-later:first-child{margin-top:0;}
+.up button.up-row{display:flex;gap:9px;font-size:.78rem;line-height:1.4;padding:3px 0;color:#1F1A12;}
+.up-rd{flex:0 0 70px;color:#443C2F;white-space:nowrap;}
+.up-rt{flex:1;min-width:0;}
+.up-line{margin-top:10px;font-size:.8rem;color:#5C5345;}
+.up{padding-top:14px;}
+.up-h{margin-bottom:7px;}
+.up-card{padding:9px 13px;border-radius:10px;}
+.up-k{margin-bottom:2px;}
+.up-d{margin-top:1px;font-size:.77rem;}
+.up-more{margin-top:6px;padding-top:5px;}
+.up button.up-tog{font-size:.75rem;font-weight:600;color:#443C2F;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.up-tog u{text-underline-offset:3px;}
+@media(max-width:900px){.up{padding:14px 22px 0;}}
+.upl{display:none;}
+@media(max-width:600px){
+  .up{padding:12px 14px 0;}
+  .up-grid{display:none;}
+  .upl{display:block;border-radius:10px;overflow:hidden;border:1px solid rgba(31,26,18,.12);}
+  .upl-r+.upl-r{border-top:1px solid rgba(31,26,18,.1);}
+  .up .upl-b{display:flex;align-items:center;gap:8px;width:100%;min-height:38px;padding:0 11px;color:#1F1A12;}
+  .upl-k{flex:0 0 54px;font-size:.72rem;font-weight:700;color:#6B4A10;}
+  .upl-t{flex:1 1 auto;min-width:0;font-size:.82rem;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .upl-w{font-size:.82rem;color:#5C5345;}
+  .upl-d{flex:none;font-size:.76rem;color:#443C2F;white-space:nowrap;}
+  .upl-d.now{font-weight:700;color:#8f1832;}
+  .upl-n{flex:none;font-size:.7rem;font-weight:700;color:#443C2F;background:rgba(31,26,18,.09);border-radius:999px;padding:1px 7px;}
+  .upl-c{flex:0 0 20px;height:8px;position:relative;}
+  .upl-c::after{content:"";position:absolute;right:3px;top:-1px;width:6px;height:6px;border:solid #5C5345;border-width:0 1.6px 1.6px 0;transform:rotate(45deg);}
+  [aria-expanded="true"] .upl-c::after{transform:rotate(-135deg);top:3px;}
+  .upl-o{padding:0 11px 6px 73px;font-size:.78rem;color:#443C2F;line-height:1.45;}
+  .up .upl-o button.up-row{padding:7px 0;}
+  .up .upl-o button.upl-go{padding:8px 0;font-weight:700;color:#1F1A12;text-decoration:underline;text-underline-offset:3px;}
+}
+@media(max-width:375px){.up .upl-b{gap:6px;padding:0 8px;}.upl-k{flex-basis:50px;}.upl-t{font-size:.79rem;}.upl-c{flex-basis:14px;}.upl-n{padding:1px 5px;}.upl-o{padding-left:64px;}}
 /* ── Tablet overrides ── */
 @media(max-width:900px){
   .home-hero{padding:36px 28px 40px;}
@@ -723,6 +781,52 @@ th.ov-th{text-align:center;}
 .cdb-pending-card{background:#F6EFE2;border-radius:10px;padding:12px 20px;border:1px solid rgba(31,26,18,.08);display:flex;align-items:center;gap:10px;opacity:.65;filter:blur(.6px);transition:opacity .2s;}
 .cdb-pending-card:hover{opacity:.85;filter:blur(.3px);}
 @media(max-width:600px){.star-cards-row{grid-template-columns:1fr!important;}.stars-banner{padding:18px 16px!important;}.cdb-timer{gap:5px;}.cdb-block{min-width:52px;padding:10px 10px 8px;}.cdb-num{font-size:24px;}}
+/* ── Stars band, slim: one row on every home page (Look 1, PD 26 Dec 2026) ── */
+.stars-banner{padding:9px 48px!important;border-width:2px 0;display:flex;align-items:center;flex-wrap:wrap;gap:8px 22px;}
+.stars-banner .stars-header{display:contents;}
+.stars-banner .stars-icon-bubble{width:32px;height:32px;box-shadow:none;animation:none;}
+.stars-banner .stars-icon-bubble svg{width:17px;height:17px;}
+.stars-banner .stars-title-row{gap:10px;}
+.stars-banner .stars-title-row h2{font-size:17px;line-height:1.2;}
+.stars-banner .stars-title-row p{display:none;}
+.stars-banner .stars-qpill{order:9;margin-inline-start:auto;}
+.stars-banner .cd-box{display:flex;align-items:center;gap:4px 18px;flex-wrap:wrap;}
+.stars-banner .cd-line{font-size:14px;color:#3d2b1f;font-weight:600;margin:0;}
+.stars-banner .cd-line span{color:#7a5818;font-weight:700;}
+.stars-banner .cdb-timer{margin:0;gap:10px;align-items:baseline;}
+.stars-banner .cdb-sep,.stars-banner .cdb-block::after{display:none;}
+.stars-banner .cdb-block{overflow:visible;background:none;box-shadow:none;padding:0;min-width:0;display:flex;align-items:baseline;gap:4px;}
+.stars-banner .cdb-num{font-size:19px!important;letter-spacing:0;font-variant-numeric:lining-nums tabular-nums;}
+.stars-banner .cdb-unit{margin:0;font-size:11px;letter-spacing:0;text-transform:lowercase;color:#5C5345;}
+.stars-banner .stars-voting-strip{margin:0;padding:6px 12px;}
+.stars-banner.won .star-cards-row{display:flex;flex-wrap:wrap;gap:8px 12px;max-width:none;}
+.stars-banner .star-card.sc-won{padding:6px 14px 6px 8px;gap:10px;border-radius:10px;}
+.stars-banner .star-card.sc-won::before{border-radius:10px;padding:1.5px;}
+.stars-banner .star-card.sc-won .star-av-ring{width:30px;height:30px;font-size:17px;}
+.stars-banner .star-card.sc-won .star-type-lbl{font-size:9px;letter-spacing:.06em;margin:0;}
+.stars-banner .star-card.sc-won .star-winner-name{font-size:16px;}
+.stars-banner .star-winner-level,.stars-banner .star-score-unit{display:none;}
+.stars-banner .star-card.sc-won .star-score-num{font-size:18px;}
+.stars-banner .stars-more{margin:0;padding:7px 14px;font-size:12px;}
+/* The announcement line is long: the year label sits by the title so it never drops to a line alone. */
+.stars-banner.ann{column-gap:16px;}
+.stars-banner.ann .stars-qpill{order:0;margin-inline-start:0;letter-spacing:.5px;padding:4px 10px;}
+.stars-banner.ann .cd-line{font-size:13px;}
+@media(max-width:600px){.stars-banner{padding:10px 14px!important;}.stars-banner .stars-qpill{order:0;}.stars-banner .cd-box{order:1;}.stars-banner .star-card.sc-won{flex:1 1 100%;}}
+/* Phone home page, all roles: full-width welcome text, year label on the title line, voting box in two rows */
+@media(max-width:600px){
+  .home-hero{padding-left:14px!important;padding-right:14px!important;}
+  .home-hero-inner{align-items:stretch!important;min-height:0;}
+  .home-hero-inner>div:first-child{max-width:100%!important;}
+  .home-hero .home-eyebrow{letter-spacing:.04em;font-size:.66rem;}
+  .stars-banner{column-gap:10px;}
+  .stars-banner.ann{column-gap:9px;}
+  .stars-banner .stars-qpill{letter-spacing:.3px;padding:4px 9px;font-size:.6rem;}
+  .stars-banner .stars-voting-strip{flex:1 1 100%;gap:6px 10px;}
+  .stars-banner .stars-voting-strip .vote-strip-text{flex:1 1 calc(100% - 40px);}
+  .stars-banner.voting .stars-qpill{position:absolute;right:14px;bottom:11px;}
+  .stars-banner.voting .cdb-timer{gap:7px;}
+}
 /* ── Toast notifications ── */
 @keyframes toastIn{from{opacity:0;transform:translateX(20px);}to{opacity:1;transform:translateX(0);}}
 @keyframes toastOut{from{opacity:1;}to{opacity:0;transform:translateX(20px);}}
@@ -1624,6 +1728,7 @@ async function loadSchedules(){
     fetchAllRows(()=>sb.from("teaching_attendance").select("*").order("id")),
     fetchAllRows(()=>sb.from("mm_highlights").select("*").order("created_at").order("id"))
   ]);
+  UP_LOAD.mm=mmErr?"err":"ok";UP_LOAD.teach=teErr?"err":"ok";
   MM_SESSIONS=mmErr?[]:(mm||[]);
   TEACH_SESSIONS=teErr?[]:(te||[]);
   MM_HIGHLIGHTS=mmHErr?[]:(mmH||[]);
@@ -2497,6 +2602,7 @@ async function loadAcademicYears(){
     const setting=k=>{const row=!ps.error&&(ps.data||[]).find(x=>x.key===k);return row?row.value:null;};
     applyScoring(scoringFrom(setting("scoring")));
     applyModuleSettings(setting("modules"));
+    applyHomeUpcoming(setting("home_upcoming"));
     applyPrivilegeSettings(setting("privileges"));
     applyReviewPeriods(setting("review_periods"));
     applyScfhsExempt(setting("scfhs_exempt"));
@@ -3908,7 +4014,8 @@ async function loadCoreData(){
 let ANNOUNCEMENTS=[];
 async function loadAnnouncements(){
   const{data,error}=await sb.from("announcements").select("*").eq("academic_year",CURRENT_ACADEMIC_YEAR).order("deadline_date",{ascending:true});
-  if(error){console.warn("announcements load error (table may not exist yet)",error.message);return;}
+  if(error){console.warn("announcements load error (table may not exist yet)",error.message);UP_LOAD.ann="err";render();return;}
+  UP_LOAD.ann="ok";
   ANNOUNCEMENTS=data||[];
   render();
 }
@@ -4880,6 +4987,7 @@ async function loadOncallData(ay){
   // (schedule_date, slot_key) unique constraint.
   const yr=ay==null?CURRENT_ACADEMIC_YEAR:ay;
   const{data,error}=await fetchAllRows(()=>sb.from("oncall_schedule").select("*").eq("academic_year",yr).order("schedule_date").order("slot_key"));
+  if(yr===CURRENT_ACADEMIC_YEAR)UP_LOAD.oncall=error||!data?"err":"ok";
   if(!error&&data){
     if(yr===CURRENT_ACADEMIC_YEAR)ONCALL_DATA=data;
     else if(yr>CURRENT_ACADEMIC_YEAR)ONCALL_PLAN_DATA=data;
@@ -6553,10 +6661,126 @@ function getMyDuties(){
   duties.sort((a,b)=>a.session.session_date.localeCompare(b.session.session_date));
   return duties;
 }
+// ─── HOME: UPCOMING STRIP (residents) ────────────────────────────────────────
+// Four coloured cards in place of the deadline, on-call, duty and programme-review boxes.
+// Reads only what is already loaded for this resident. Each
+// card names its nearest item and "+n more" opens the rest. Nothing after the window is shown (PD, 26 Dec 2026).
+// How many days ahead the strip looks. The PD sets it in Control Centre, Modules and access; it is kept
+// in portal_settings under "home_upcoming" as {days}. Anything missing or out of range means 14.
+const UP_DAYS_DEFAULT=14,UP_DAYS_MIN=3,UP_DAYS_MAX=60;
+let UP_DAYS=UP_DAYS_DEFAULT;
+function upDaysValid(n){return Number.isInteger(n)&&n>=UP_DAYS_MIN&&n<=UP_DAYS_MAX;}
+function applyHomeUpcoming(raw){const n=raw&&typeof raw==="object"?Number(raw.days):NaN;UP_DAYS=upDaysValid(n)?n:UP_DAYS_DEFAULT;}
+// Set by the loaders: "ok" or "err". Until a source has answered, its card says so rather than
+// "Nothing", which would tell a resident they are free when the read had not finished or had failed.
+const UP_LOAD={};
+function upState(k){
+  const fb=!fbIsResident()||FB_STATE==="ready"?"ok":FB_STATE==="error"?"err":"";
+  const src=k==="oncall"?[UP_LOAD.oncall]:k==="duty"?[UP_LOAD.mm]:k==="quiz"?[UP_LOAD.mm,UP_LOAD.teach]:[UP_LOAD.ann,fb];
+  return src.includes("err")?"err":src.every(x=>x==="ok")?"ok":"wait";
+}
+const UP_KINDS=[["oncall","On-call"],["duty","Morning meeting duty"],["quiz","Quiz"],["due","Due"]];
+// "test" is left out on purpose: "Thyroid function tests" is a topic, not a quiz.
+function upIsQuiz(t){return /\b(quiz(zes)?|exams?)\b/i.test(t||"")&&!/physical exam/i.test(t||"");}
+function upDate(ds){const d=oncallDateObj(ds);return CAL_DOW[d.getDay()]+" "+d.getDate()+" "+CAL_MONTHS[d.getMonth()].slice(0,3);}
+function upDays(ds){const t=new Date();t.setHours(0,0,0,0);return Math.round((oncallDateObj(ds)-t)/86400000);}
+function upIn(n){return n<0?"overdue "+(-n)+(n===-1?" day":" days"):n===0?"Today":n===1?"Tomorrow":"in "+n+" days";}
+function upItems(){
+  const u=STATE.user,today=toLocalYMD(new Date()),o={oncall:[],duty:[],quiz:[],due:[]};
+  const who=(id,label)=>{const r=id?anyResById(id):null;return r?r.name:(label||"");};
+  ONCALL_DATA.filter(e=>e.resident_id===u.rid&&(isOncallEditor()||e.published)&&e.schedule_date>=today).forEach(e=>{
+    const s=ocSlotByKey(e.slot_key);
+    o.oncall.push({d:e.schedule_date,t:s?s.label:e.slot_key,x:e.is_extra?"Extra (penalty)":"",
+      s:oncallHoursLabel(e.slot_key,e.schedule_date).replace("-","–")+" · Block "+e.block_number,go:()=>set({mod:"oncall",oncallTab:"mine"})});
+  });
+  getMyDuties().forEach(({role,session:s})=>{
+    const other=role==="Presenter"?who(s.moderator_resident_id,s.moderator_label):who(s.presenter_resident_id,s.presenter_label);
+    o.duty.push({d:s.session_date,t:role,n:s.topic||"",s:(s.topic||"Topic to be confirmed")+(other?" · "+(role==="Presenter"?"moderator ":"presenter ")+other:""),
+      go:()=>set({mod:"morning",mmTab:"schedule",mmBlock:s.block_number})});
+  });
+  const quiz=(s,mod)=>{
+    if(!s.published||s.session_date<today||!upIsQuiz(s.topic)||o.quiz.some(q=>q.d===s.session_date))return;
+    const q=QUIZZES.find(x=>x.date===s.session_date),a=q&&q.assigned_mentor_id?consultById(q.assigned_mentor_id):null;
+    o.quiz.push({d:s.session_date,t:s.topic,s:"Block "+s.block_number+(q?" · max "+q.max:"")+(a?" · assessor "+a.name:""),
+      go:()=>set(mod==="mm"?{mod:"morning",mmTab:"schedule",mmBlock:s.block_number}:{mod:"teaching",teachBlock:s.block_number})});
+  };
+  MM_SESSIONS.forEach(s=>quiz(s,"mm"));TEACH_SESSIONS.forEach(s=>quiz(s,"te"));
+  announcementsForResident(u.rid).filter(a=>a.deadline_date&&a.deadline_date>=today)
+    .forEach(a=>o.due.push({d:a.deadline_date,t:a.title,s:a.description||"",go:()=>set({mod:"calendar"})}));
+  if(FB_STATE==="idle"&&fbIsResident())loadFeedback();
+  const r=FB_STATE==="ready"?fbOpenRound():null;
+  if(r&&fbEligible(resById(u.rid),r)&&!fbDone(u.rid,r))
+    o.due.push({d:r.deadline||null,t:"Programme review",s:fbRoundLabel(r)+" · about ten minutes",go:()=>set({mod:"feedback",fbTab:"review"})});
+  Object.keys(o).forEach(k=>{o[k]=o[k].filter(x=>!x.d||upDays(x.d)<=UP_DAYS);});
+  Object.values(o).forEach(l=>l.sort((a,b)=>(a.d||"").localeCompare(b.d||"")));
+  return o;
+}
+function upInEl(k,it){
+  if(!it.d)return el("span",{cls:"up-in"},"Open now");
+  const n=upDays(it.d);
+  return el("span",{cls:"up-in"+(n===0?" now":k==="due"&&n<=3?" soon":"")},upIn(n));
+}
+function upLead(it){
+  return el("button",{type:"button",onClick:it.go},
+    el("div",{cls:"up-t"},it.t,it.d?" · ":null,it.d?el("span",{cls:"up-nb"},upDate(it.d)):null),
+    it.s||it.x?el("div",{cls:"up-d"},it.x?el("span",{cls:"up-x"},it.x+(it.s?" · ":"")):null,it.s):null);
+}
+function upRow(it){
+  return el("button",{type:"button",cls:"up-row",title:it.s||"",onClick:it.go},
+    el("span",{cls:"up-rd"},it.d?upDate(it.d):"Open"),el("span",{cls:"up-rt"},it.t+(it.n?" · "+it.n:""),it.x?el("span",{cls:"up-x"}," · Extra"):null));
+}
+// Phone: one line per kind (the PD's choice A, 26 Dec 2026). A tap opens the hours, the other dates and
+// the way to the full page. The style sheet shows this list up to 600px wide and the cards above that.
+const UP_SHORT={oncall:"On-call",duty:"Meeting",quiz:"Quiz",due:"Due"};
+function upPhoneRow(k,items){
+  const a=items[0],st=upState(k);
+  if(!a){
+    if(st==="ok")return null;
+    return el("div",{cls:"upl-r up-"+k},el("div",{cls:"upl-b"},el("span",{cls:"upl-k"},UP_SHORT[k]),el("span",{cls:"upl-w"},st==="err"?"Could not load. Reload the page.":"Loading…")));
+  }
+  const n=a.d?upDays(a.d):null,open=!!(STATE.upOpen||{})[k],rest=items.slice(1,k==="due"?5:4),hidden=items.length-1-rest.length;
+  const page={oncall:"On-Call Schedule",duty:"Morning Meetings",quiz:"the schedule",due:a.t==="Programme review"?"Feedback":"Calendar"}[k];
+  return el("div",{cls:"upl-r up-"+k},
+    el("button",{type:"button",cls:"upl-b","aria-expanded":open?"true":"false",onClick:()=>set({upOpen:Object.assign({},STATE.upOpen,{[k]:!open})})},
+      el("span",{cls:"upl-k"},UP_SHORT[k]),el("span",{cls:"upl-t"},a.t),
+      el("span",{cls:"upl-d"+(n!==null&&n<2?" now":"")},n===null?"Open now":n===0?"Today":n===1?"Tomorrow":upDate(a.d)),
+      items.length>1?el("span",{cls:"upl-n"},"+"+(items.length-1)):null,el("span",{cls:"upl-c","aria-hidden":"true"})),
+    open?el("div",{cls:"upl-o"},
+      el("div",null,n===null?null:(n<2?upDate(a.d):upIn(n))+(a.x||a.s?" · ":""),a.x?el("span",{cls:"up-x"},a.x+(a.s?" · ":"")):null,a.s),
+      ...rest.map(upRow),
+      hidden>0?el("div",{cls:"up-later"},"+"+hidden+" more"):null,
+      el("button",{type:"button",cls:"upl-go",onClick:a.go},"Open "+page)):null);
+}
+function renderUpcoming(){
+  const all=upItems();
+  const lines=UP_KINDS.map(([k])=>upPhoneRow(k,all[k])).filter(Boolean);
+  const none=[];
+  const cards=UP_KINDS.map(([k,label])=>{
+    const now=all[k],lead=now[0],rest=now.slice(1,k==="due"?5:4);
+    const hidden=now.length-(lead?1:0)-rest.length;
+    const open=!!(STATE.upOpen||{})[k];
+    const st=upState(k),bare=!lead&&st==="ok";
+    if(bare)none.push(k==="duty"?"morning meeting duty":k==="due"?"deadline":label.toLowerCase());
+    return el("section",{cls:"up-card up-"+k+(bare?" up-none":""),"aria-label":label},
+      el("div",{cls:"up-k"},el("span",null,label),lead?upInEl(k,lead):null),
+      lead?upLead(lead):el("div",{cls:"up-t",st:{fontWeight:"500",color:"#5C5345"}},st==="wait"?"Loading…":st==="err"?"Could not load. Reload the page.":"Nothing in the next "+UP_DAYS+" days"),
+      rest.length?el("button",{type:"button",cls:"up-tog","aria-expanded":open?"true":"false",onClick:()=>set({upOpen:Object.assign({},STATE.upOpen,{[k]:!open})})},
+        el("u",null,open?"Show less":"+"+(rest.length+hidden)+" more"),open?null:" · "+upDate(rest[0].d)+(k==="due"?" "+rest[0].t:""),
+        !open&&rest.some(x=>x.x)?el("span",{cls:"up-x"}," · "+rest.filter(x=>x.x).length+" extra"):null):null,
+      open&&rest.length?el("div",{cls:"up-more"},
+        ...rest.map(upRow),
+        hidden>0?el("div",{cls:"up-later"},"+"+hidden+" more"):null):null);
+  });
+  return el("div",{cls:"up"},
+    el("h2",{cls:"up-h"},"Upcoming · next "+UP_DAYS+" days"),
+    el("div",{cls:"up-grid"},...cards),
+    lines.length?el("div",{cls:"upl"},...lines):null,
+    none.length?el("p",{cls:"up-line"},"Next "+UP_DAYS+" days: no "+none.join(", no ")+"."):null);
+}
 function renderModGrid(){
   const u=STATE.user;
   const avail=MODS.filter(m=>modOk(m,u));
-  const myDuties=getMyDuties();
+  const upStrip=u.role==="resident"&&u.rid?renderUpcoming():null;
   const today=new Date();
   const hour=today.getHours();
   const greeting=hour<12?"Good morning":hour<17?"Good afternoon":"Good evening";
@@ -6688,32 +6912,8 @@ function renderModGrid(){
       );
     }
   }
-  // Upcoming deadlines for residents (next 30 days)
-  if(u.role==="resident"&&u.rid){
-    const today=new Date();today.setHours(0,0,0,0);
-    const in30=new Date(today.getTime()+30*86400000);
-    const todayStr=toLocalYMD(today);
-    const in30Str=toLocalYMD(in30);
-    const upcoming=announcementsForResident(u.rid).filter(a=>a.deadline_date&&a.deadline_date>=todayStr&&a.deadline_date<=in30Str).slice(0,5);
-    if(upcoming.length>0) alerts.push(
-      el("div",{cls:"alert-yellow",st:{marginTop:"16px"}},
-        el("div",{st:{fontWeight:"700",marginBottom:"6px"}},"Upcoming Deadlines (next 30 days)"),
-        ...upcoming.map(a=>{
-          const icon=ANN_ICON[a.category]||"";
-          const daysLeft=Math.round((new Date(a.deadline_date)-today)/86400000);
-          const urgency=daysLeft<=3?"#dc2626":daysLeft<=7?"#A47A28":"#1F1A12";
-          return el("div",{st:{fontSize:".82rem",marginTop:"4px",display:"flex",gap:"8px",alignItems:"center"}},
-            el("span",null,icon),
-            el("span",{st:{flex:"1",fontWeight:"600"}},a.title),
-            el("span",{st:{color:urgency,fontWeight:"700",whiteSpace:"nowrap"}},
-              daysLeft===0?"TODAY":daysLeft===1?"Tomorrow":"in "+daysLeft+"d" )
-          );
-        })
-      )
-    );
-  }
-  // Oncall reminder — next upcoming oncall for this user
-  if(u.rid){
+  // Oncall reminder for the chief and staff; residents have the upcoming strip
+  if(u.rid&&!upStrip){
     const ocToday=toLocalYMD(new Date());
     // Same (canEditOncall()||e.published) gate as the on-call grid. Without it the most
     // prominent place in the portal -- the first card a resident sees on login -- announced a
@@ -6733,15 +6933,8 @@ function renderModGrid(){
       );
     }
   }
-  if(myDuties.length>0) alerts.push(
-    el("div",{cls:"alert-yellow",st:{cursor:"pointer",marginTop:"16px"},onClick:()=>set({mod:"morning",mmTab:"schedule",mmBlock:myDuties[0].session.block_number})},
-      el("div",{st:{fontWeight:"700",marginBottom:"4px"}},"Upcoming Duties — "+myDuties.length+" Morning Meeting "+(myDuties.length>1?"duties":"duty")),
-      ...myDuties.slice(0,3).map(d=>el("div",{st:{fontSize:".82rem",marginTop:"2px"}},fmtDate(d.session.session_date)+" · "+d.role+" · "+d.session.topic)),
-      myDuties.length>3?el("div",{cls:"sh",st:{marginTop:"4px"}},"+"+(myDuties.length-3)+" more — click to view"):null
-    )
-  );
   const swAlert=ocSwapHomeAlert();if(swAlert)alerts.push(swAlert);
-  const fbAlert=fbHomeAlert();if(fbAlert)alerts.push(fbAlert);
+  const fbAlert=upStrip?null:fbHomeAlert();if(fbAlert)alerts.push(fbAlert);
   const alertsDiv=alerts.length?el("div",{cls:"home-alerts"},
     ...alerts
   ):null;
@@ -6802,6 +6995,7 @@ function renderModGrid(){
   const banner=renderBestResidentBanner();
   if(banner)wrap.appendChild(banner);
   if(alertsDiv)wrap.appendChild(alertsDiv);
+  if(upStrip)wrap.appendChild(upStrip);
   wrap.appendChild(modules);
   return wrap;
 }
@@ -14329,7 +14523,7 @@ function renderBestResidentBanner(){
       wCard("sc-junior"," Best Junior Resident","",jr,W.junior_score)
     );
   } else {
-    // Not yet announced — Design B: centered countdown + slightly hazy cards
+    // Not yet announced: the announcement line and a countdown, on one row
     // Once the PD has set the announcement, that is the moment to count down to, whether or
     // not the quarter has ended. Without one, a running quarter counts down to its own end,
     // and a finished one has nothing to count until the date is set. A time that has passed
@@ -14380,27 +14574,10 @@ function renderBestResidentBanner(){
       tick();
     },0);
     const endDateStr=!qEnd?"":toAnn?brWhen(qEnd):qEnd.toLocaleDateString("en-GB",{day:"numeric",month:"long",year:"numeric"});
-    cardsEl=el("div",{st:{textAlign:"center"}},
-      el("div",{st:{fontFamily:"sans-serif",fontSize:"10px",letterSpacing:"3px",fontWeight:"700",color:"#B8860B",marginBottom:"6px"}}," STARS OF "+quarterLabel(q).split(" ")[0]+" · COMING SOON"),
-      el("div",{st:{fontWeight:"900",fontSize:"16px",color:"#3d2b1f",marginBottom:"16px"}}, !qEnd?"Announcement date to be confirmed":toAnn?brAnnounceLine(actRow):"Results announced by ",!qEnd?null:el("span",{st:{color:"#B8860B"}}," "+endDateStr)
+    cardsEl=el("div",{cls:"cd-box"},
+      el("div",{cls:"cd-line"}, !qEnd?"Announcement date to be confirmed":toAnn?brAnnounceLine(actRow):"Results announced by ",!qEnd?null:el("span",null," "+endDateStr)
       ),
-      qEnd?timerRow:null,
-      el("div",{cls:"cdb-cards",st:{marginTop:"20px"}},
-        el("div",{cls:"cdb-pending-card",st:{cursor:"pointer"},onClick:()=>set({mod:"best_resident",brTab:"vote"})},
-          el("div",{st:{fontSize:"22px"}},""),
-          el("div",null,
-            el("div",{st:{fontFamily:"sans-serif",fontSize:"13px",fontWeight:"800",color:"#3d2b1f"}},"Best Senior Resident"),
-            el("div",{st:{fontFamily:"sans-serif",fontSize:"10px",color:"#9a8060",marginTop:"2px"}},"To be announced")
-          )
-        ),
-        el("div",{cls:"cdb-pending-card",st:{cursor:"pointer"},onClick:()=>set({mod:"best_resident",brTab:"vote"})},
-          el("div",{st:{fontSize:"22px"}},""),
-          el("div",null,
-            el("div",{st:{fontFamily:"sans-serif",fontSize:"13px",fontWeight:"800",color:"#3d2b1f"}},"Best Junior Resident"),
-            el("div",{st:{fontFamily:"sans-serif",fontSize:"10px",color:"#9a8060",marginTop:"2px"}},"To be announced")
-          )
-        )
-      )
+      qEnd?timerRow:null
     );
   }
 
@@ -14415,7 +14592,7 @@ function renderBestResidentBanner(){
   const isWon=announced&&!!W.senior_resident_id;
   const moreBtn=isWon?el("button",{cls:"stars-more",onClick:()=>set({mod:"best_resident",brTab:"hof",brHofLoaded:false})},"See the full podium ",el("span",null,"→")):null;
   const certBtn=isWon?brMyCertButton(W):null;
-  return el("div",{cls:"stars-banner"+(isWon?" won":"")},
+  return el("div",{cls:"stars-banner"+(isWon?" won":actRow&&actRow.announced_at?" ann":"")+(votingStrip?" voting":"")},
     ...(isWon?[brBandStars(44)]:[
       spark({left:"12%",top:"30%"}),spark({left:"27%",top:"65%",width:"4px",height:"4px",background:"#e8a000",animationDelay:".8s"}),
       spark({left:"45%",top:"20%",animationDelay:"1.5s"}),spark({right:"18%",top:"40%",animationDelay:".3s"})]),
@@ -17457,6 +17634,28 @@ function ctlAccessDraft(){
   return{modules:MODS.map(m=>({id:m.id,label:m.label,desc:m.desc,roles:m.roles.slice()})),
     privileges:PRIV_DEFS.map(p=>({key:p.key,label:PRIV_SETTINGS[p.key]?PRIV_SETTINGS[p.key].label:p.label,kinds:PRIV_SETTINGS[p.key]?PRIV_SETTINGS[p.key].kinds.slice():p.kinds.slice()}))};
 }
+async function ctlSaveUpcoming(days){
+  const{error}=await sb.from("portal_settings").upsert({key:"home_upcoming",value:{days},updated_at:new Date().toISOString(),updated_by:STATE.user.profileId},{onConflict:"key"});
+  if(error){showToast("Could not save: "+error.message);return;}
+  applyHomeUpcoming({days});set({ctlUpDays:null});
+  showToast("Saved. Residents see the next "+days+" days from their next page load.","success");
+}
+function ctlUpcomingCard(){
+  const cur=STATE.ctlUpDays==null?String(UP_DAYS):STATE.ctlUpDays;
+  return el("div",{cls:"card",st:{marginBottom:"18px"}},
+    el("div",{cls:"card-title"},"Upcoming strip on the resident home page"),
+    el("p",{cls:"sh",st:{fontSize:".78rem",maxWidth:"76ch",marginBottom:"12px"}},"How many days ahead residents see their on-calls, morning meeting duties, quizzes and deadlines. Anything later is not shown on the home page. From "+UP_DAYS_MIN+" to "+UP_DAYS_MAX+" days."),
+    el("div",{st:{display:"flex",gap:"10px",alignItems:"center",flexWrap:"wrap"}},
+      el("label",{for:"ctl-up-days",st:{margin:"0"}},"Show the next"),
+      el("input",{id:"ctl-up-days",type:"number",min:String(UP_DAYS_MIN),max:String(UP_DAYS_MAX),step:"1",value:cur,st:{width:"76px",margin:"0"},onInput:e=>{STATE.ctlUpDays=e.target.value;}}),
+      el("span",{st:{fontSize:".84rem",marginRight:"8px"}},"days"),
+      el("button",{cls:"sbtn primary",onClick:()=>{
+        const box=document.getElementById("ctl-up-days"),v=Number(box?box.value:cur);
+        if(!upDaysValid(v)){showToast("Enter a whole number from "+UP_DAYS_MIN+" to "+UP_DAYS_MAX+".","warning");return;}
+        if(v===UP_DAYS){showToast("Nothing has changed.","warning");return;}
+        showConfirm("Every resident's home page will show the next "+v+" days instead of "+UP_DAYS+". Save?",()=>ctlSaveUpcoming(v),"Save","warn");
+      }},"Save")));
+}
 function ctlAccessView(){
   const saved=ctlAccessDraft();
   const d=STATE.ctlAccess||JSON.parse(JSON.stringify(saved));
@@ -17498,6 +17697,7 @@ function ctlAccessView(){
         ...[["resident","Residents"],["consultant","Consultants"]].map(([k,lbl])=>tick(p.kinds.includes(k),false,lbl,on=>edit(x=>{const r=x.privileges[i].kinds.filter(q=>q!==k);if(on)r.push(k);x.privileges[i].kinds=r;})))));
   };
   return el("div",null,
+    ctlUpcomingCard(),
     el("div",{cls:"card",st:{marginBottom:"18px"}},
       el("div",{cls:"card-title"},"Modules"),
       el("p",{cls:"sh",st:{fontSize:".78rem",maxWidth:"76ch",marginBottom:"6px"}},"Which roles see each module in the menu and on the home screen, what it is called, and the order. The DIO and CEO accounts see what the PD sees. Hiding a module removes it from the menu and blocks its page; what each role may read or write in the database is set by the database rules and does not change here."),
@@ -24289,7 +24489,7 @@ function rsFormLine(rid){
         loadR4PrefsStatus();
         loadNotifications();
         setInterval(()=>{if(STATE.user)loadNotifications();},60000);
-        loadQuizzes().catch(e=>console.warn("Quiz load failed:",e));
+        loadQuizzes().then(render).catch(e=>console.warn("Quiz load failed:",e));
       }
     }
   }catch(err){
